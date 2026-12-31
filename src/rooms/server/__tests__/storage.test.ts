@@ -1,6 +1,6 @@
 /**
- * Tests the rooms' storage (key design decisions 139 and 140) on files kept in memory. A test can stop a save before
- * any of its steps, as a crash would, or fail any one step, as a full disk does (key design decision 147).
+ * Tests the rooms' storage (key design decisions 139, 140, 187 and 189) on files kept in memory. A test can stop a save
+ * before any of its steps, as a crash would, or fail any one step, as a full disk does (key design decision 147).
  */
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -45,11 +45,12 @@ function linesIn(state: Uint8Array): string[] {
 }
 
 /** Returns a storage on the files, whose clock moves on by one second each time it is read. */
-function storageOn(files: MemoryFiles, log: string[] = []): RoomStorage {
+function storageOn(files: MemoryFiles, log: string[] = [], maxTriples?: number): RoomStorage {
   let second = 0;
   return new RoomStorage({
     dataDir: DATA,
     files,
+    maxTriples,
     trigOf: async (lines) => `# The model's ${lines.length} triples, in TriG\n`,
     log: (message) => log.push(message),
     now: () => new Date(Date.UTC(2026, 11, 22, 12, 0, second++)),
@@ -185,6 +186,8 @@ describe('a room on disk (key design decision 139)', () => {
         () => storage.save(id, 'abcdefghijklmnop', doc),
         () => storage.open(id),
         () => storage.exists(id),
+        () => storage.unchangedSince(id, Infinity),
+        () => storage.delete(id),
       ]) {
         await expect(attempt()).rejects.toMatchObject({ name: 'RoomStorageError', code: 'invalid-id' });
       }
@@ -478,6 +481,271 @@ describe('a crash or a full disk during a save (key design decisions 140 and 147
       }
       expectOneRevision(files, label);
     }
+  });
+});
+
+describe('the largest model that a room can have (key design decision 187)', () => {
+  it('is taken by a new room, and one triple more is refused before the disk is touched', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files, [], 2);
+    await expect(storage.create(ID, 'Shop review', docWith([A, B, C]))).rejects.toMatchObject({
+      name: 'RoomStorageError',
+      code: 'too-large',
+      message: 'The model has 3 triples, and this server takes 2 at most.',
+    });
+    expect(files.steps).toEqual([]);
+    expect((await storage.create(ID, 'Shop review', docWith([A, B]))).revision).toBe(1);
+    expect(expectOneRevision(files).revision).toBe(1);
+  });
+
+  it('is taken by a save, which refuses a larger model, keeps the last revision, and saves the next model that fits', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files, [], 2);
+    const doc = docWith([A]);
+    const created = await storage.create(ID, 'Shop review', doc);
+    change(doc, { add: [B] });
+    const second = await storage.save(ID, created.generation, doc);
+    expect(second.revision).toBe(2);
+
+    change(doc, { add: [C] });
+    const steps = files.steps.length;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(storage.save(ID, created.generation, doc)).rejects.toMatchObject({
+        code: 'too-large',
+        message: 'The model has 3 triples, and this server takes 2 at most.',
+      });
+    }
+    expect(files.steps.length).toBe(steps);
+    expect(expectOneRevision(files)).toEqual(second);
+
+    change(doc, { remove: [A] });
+    expect((await storage.save(ID, created.generation, doc)).revision).toBe(3);
+    expect(files.text(at('model.nt'))).toBe(`${B} .\n${C} .\n`);
+    expectOneRevision(files);
+  });
+
+  it('is counted in bytes as well, because one picture in a model is one triple', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files, [], 2);
+    const picture = `<https://example.org/a> <https://example.org/image> "data:image/png;base64,${'A'.repeat(1_000_000)}"`;
+    const refusal = {
+      code: 'too-large',
+      message: 'The model has 1.1 MB, and this server takes 1 MB at most. Pictures make a model large.',
+    };
+    await expect(storage.create(ID, 'Shop review', docWith([picture]))).rejects.toMatchObject(refusal);
+    expect(files.steps).toEqual([]);
+    const doc = docWith([A]);
+    const created = await storage.create(ID, 'Shop review', doc);
+    change(doc, { add: [picture] });
+    await expect(storage.save(ID, created.generation, doc)).rejects.toMatchObject(refusal);
+    expect(expectOneRevision(files)).toEqual(created);
+  });
+
+  it('keeps no room from being opened, and refuses nothing until the room changes', async () => {
+    const files = new MemoryFiles();
+    const created = await storageOn(files).create(ID, 'Shop review', docWith([A, B, C]));
+    const storage = storageOn(files, [], 1);
+    const opened = (await storage.open(ID))!;
+    expect(opened).toMatchObject({ how: 'loaded', triples: 3 });
+
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, opened.state);
+    expect(await storage.save(ID, created.generation, doc)).toEqual(created);
+    // One triple less is a change, and the model is still too large.
+    change(doc, { remove: [A] });
+    await expect(storage.save(ID, created.generation, doc)).rejects.toMatchObject({ code: 'too-large' });
+    change(doc, { remove: [B] });
+    expect((await storage.save(ID, created.generation, doc)).revision).toBe(2);
+  });
+
+  it('is none for a storage without a limit', async () => {
+    const files = new MemoryFiles();
+    const doc = docWith(Array.from({ length: 1_000 }, (_, i) => triple(`e${i}`)));
+    const created = await storageOn(files).create(ID, 'Shop review', doc);
+    change(doc, { add: [A] });
+    expect((await storageOn(files).save(ID, created.generation, doc)).revision).toBe(2);
+  });
+});
+
+describe('deleting a room (key design decision 189)', () => {
+  /** Returns the paths of the files and folders that are left of a room. */
+  const leftOf = (files: MemoryFiles, id = ID) => {
+    const folder = path.join(DATA, id);
+    return [...files.content.keys(), ...files.folders].filter((entry) => entry === folder || entry.startsWith(`${folder}/`));
+  };
+
+  it('deletes its folder with everything in it, and lets the id be used again', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files);
+    const created = await storage.create(ID, 'Shop review', docWith([A, B]));
+    await storage.create('shop-review-0002', 'Second', docWith([A]));
+    await storage.startGeneration(ID, [A], 'model.nt', 'the room is compacted');
+    expect(files.content.has(at(`state.${created.generation}.yjs`))).toBe(true);
+    // Whoever runs the server may keep files of their own beside a room's.
+    files.folders.add(at('minutes'));
+    files.put(at('minutes/2026-12-22.txt'), 'Agreed on the names.');
+
+    expect(await storage.delete(ID)).toEqual({ name: 'Shop review' });
+    expect(leftOf(files)).toEqual([]);
+    expect(await storage.exists(ID)).toBe(false);
+    expect((await storage.list()).map(({ id }) => id)).toEqual(['shop-review-0002']);
+    expect(await storage.delete(ID)).toBeUndefined();
+
+    const again = await storage.create(ID, 'Shop review', docWith([C]));
+    expect(again.revision).toBe(1);
+    expect(again.generation).not.toBe(created.generation);
+  });
+
+  it('deletes a room whose room.json cannot be read, and gives no name for it', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files);
+    await storage.create(ID, 'Shop review', docWith([A]));
+    files.put(at('room.json'), '{ not JSON');
+    expect(await storage.delete(ID)).toEqual({});
+    expect(leftOf(files)).toEqual([]);
+  });
+
+  it('deletes what a creation that stopped has left, but no folder that holds a file of somebody else', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files);
+    files.folders.add(DATA).add(path.join(DATA, ID)).add(path.join(DATA, 'copies-of-december'));
+    files.put(at('state.yjs'), 'left by a creation that stopped');
+    files.put(at('model.nt.tmp'), 'left by a creation that stopped');
+    files.put(path.join(DATA, 'copies-of-december', 'state.yjs'), 'a copy');
+    files.put(path.join(DATA, 'copies-of-december', 'read-me.txt'), 'Copies of the rooms.');
+
+    expect(await storage.delete('copies-of-december')).toBeUndefined();
+    expect(leftOf(files, 'copies-of-december')).toHaveLength(3);
+    expect(await storage.delete(ID)).toEqual({});
+    expect(leftOf(files)).toEqual([]);
+    expect(await storage.delete('shop-review-0002')).toBeUndefined();
+  });
+
+  it('leaves the whole room, or a folder that is no room and can be deleted, after a crash at any step', async () => {
+    const steps = await stepsOf(async (files) => {
+      await storageOn(files).create(ID, 'Shop review', docWith([A, B]));
+      files.steps.length = 0;
+      await storageOn(files).delete(ID);
+    });
+    expect(steps).toEqual([
+      'remove room.json',
+      `syncDir ${ID}`,
+      'remove model.nt',
+      'remove model.trig',
+      'remove state.yjs',
+      `removeDir ${ID}`,
+      'syncDir data',
+    ]);
+
+    for (let stop = 0; stop <= steps.length; stop++) {
+      const label = `stopped before step ${stop} of ${steps.length}`;
+      const files = new MemoryFiles();
+      const created = await storageOn(files).create(ID, 'Shop review', docWith([A, B]));
+      files.stopBefore(files.steps.length + stop);
+      const deleting = storageOn(files).delete(ID);
+      if (stop < steps.length) await expect(deleting, label).rejects.toBeInstanceOf(Stopped);
+      else await deleting;
+
+      files.restart();
+      const storage = storageOn(files);
+      if (stop === 0) {
+        const opened = (await storage.open(ID))!;
+        expect(opened, label).toMatchObject({ how: 'loaded', record: created });
+        expect(linesIn(opened.state), label).toEqual([A, B]);
+        continue;
+      }
+      expect(await storage.exists(ID), label).toBe(false);
+      expect(await storage.open(ID), label).toBeUndefined();
+      expect(await storage.list(), label).toEqual([]);
+      const folderLeft = files.folders.has(path.join(DATA, ID));
+      expect(folderLeft, label).toBe(stop <= steps.indexOf(`removeDir ${ID}`));
+      expect(await storage.delete(ID), label).toEqual(folderLeft ? {} : undefined);
+      expect(leftOf(files), label).toEqual([]);
+    }
+  });
+
+  it('waits for a save of the room that is under way', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files);
+    const doc = docWith([A]);
+    const created = await storage.create(ID, 'Shop review', doc);
+    change(doc, { add: [B] });
+    const saving = storage.save(ID, created.generation, doc);
+    const deleting = storage.delete(ID);
+    expect((await saving).revision).toBe(2);
+    expect(await deleting).toEqual({ name: 'Shop review' });
+    expect(leftOf(files)).toEqual([]);
+    // A save that comes later finds no room, and does not bring its files back.
+    await expect(storage.save(ID, created.generation, doc)).rejects.toMatchObject({ code: 'room-missing' });
+    expect(leftOf(files)).toEqual([]);
+  });
+});
+
+describe('rooms that nobody has changed for some time (key design decision 189)', () => {
+  it('are told by the time of their last saved revision, which opening a room does not change', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files);
+    const doc = docWith([A]);
+    const created = await storage.create(ID, 'Shop review', doc);
+    change(doc, { add: [B] });
+    const saved = Date.parse((await storage.save(ID, created.generation, doc)).saved);
+    expect(saved).toBeGreaterThan(Date.parse(created.saved));
+
+    expect(await storage.unchangedSince(ID, saved)).toBe(false);
+    expect(await storage.unchangedSince(ID, saved + 1)).toBe(true);
+    // The files' own times do not count, because putting a copy back gives them new ones.
+    files.time += 86_400_000;
+    files.put(at('model.trig'), files.text(at('model.trig')));
+    await storage.open(ID);
+    expect(await storage.unchangedSince(ID, saved + 1)).toBe(true);
+    expect(await storage.unchangedSince('shop-review-0002', Infinity)).toBe(false);
+  });
+
+  it('include a folder that a creation or a deletion has left, by the time that something in it changed', async () => {
+    const files = new MemoryFiles();
+    files.folders.add(DATA).add(path.join(DATA, ID));
+    files.put(at('state.yjs.tmp'), 'left by a creation that stopped');
+    const left = files.time;
+    files.time += 86_400_000;
+    const storage = storageOn(files);
+    expect(await storage.unchangedSince(ID, left)).toBe(false);
+    expect(await storage.unchangedSince(ID, left + 1)).toBe(true);
+    for (const own of ['state.yjs', 'state.abcdefghijklmnop.yjs', 'model.nt', 'model.trig', 'model.trig.tmp', 'room.json.tmp']) {
+      files.put(at(own), 'left');
+      expect(await storage.unchangedSince(ID, Infinity), own).toBe(true);
+    }
+  });
+
+  it.each(['read-me.txt', 'model.ttl', 'state.yjs.bak', 'state.Review.yjs', 'room.json.old', '.DS_Store'])(
+    'never include a folder without room.json that holds %s, because it may be somebody’s',
+    async (name) => {
+      const files = new MemoryFiles();
+      files.folders.add(DATA).add(path.join(DATA, ID));
+      files.put(at('model.nt'), `${A} .\n`);
+      files.put(at(name), 'somebody’s');
+      expect(await storageOn(files).unchangedSince(ID, Infinity)).toBe(false);
+      expect(await storageOn(files).delete(ID)).toBeUndefined();
+      expect(files.content.size).toBe(2);
+    },
+  );
+
+  it('cannot be told when room.json cannot be read', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files);
+    await storage.create(ID, 'Shop review', docWith([A]));
+    files.put(at('room.json'), '{ not JSON');
+    await expect(storage.unchangedSince(ID, Infinity)).rejects.toMatchObject({ code: 'invalid-record' });
+  });
+
+  it('are searched among the names in the data folder that are room ids', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files);
+    expect(await storage.ids()).toEqual([]);
+    await storage.create('shop-review-0002', 'Second', docWith([A]));
+    await storage.create(ID, 'First', docWith([A]));
+    files.folders.add(path.join(DATA, 'shop-review-0003')).add(path.join(DATA, 'legacy')).add(path.join(DATA, 'Shop-Review-0004'));
+    files.put(path.join(DATA, '.lock'), '{}');
+    expect(await storage.ids()).toEqual([ID, 'shop-review-0002', 'shop-review-0003']);
   });
 });
 

@@ -16,8 +16,8 @@
  * The last cases, from "the room's menu" on, are of commands and of what a page shows of its room, and not of faults.
  * They prove that the toolbar, the dialogs, the clipboard and the address bar of a real page do what the commands
  * say, that a page asks before it closes or leaves a room that may lose its changes, and that a page tells its person
- * when a change of theirs was lost to a change that somebody else made at the same moment, and only then. So does the
- * case of a site that names a server for its rooms.
+ * when a change of theirs was lost to a change that somebody else made at the same moment, and only then. So do the
+ * cases of a site that names a server for its rooms, and of a server that takes small models and one room only.
  *
  * Run with `npm run test:browser:build` (builds `dist/web` first).
  */
@@ -104,10 +104,13 @@ async function freePort(): Promise<number> {
   });
 }
 
+/** The room server's environment variables for what it takes at most, such as `{ MAX_ROOMS: '1' }`. */
+type Limits = Partial<Record<'MAX_TRIPLES' | 'MAX_ROOMS', string>>;
+
 /** Starts the room server on `port` with its rooms in `dataDir`, and waits until it accepts connections. */
-async function startRoomServer(dataDir: string, port: number): Promise<RoomServer> {
+async function startRoomServer(dataDir: string, port: number, limits: Limits = {}): Promise<RoomServer> {
   const child = spawn(process.execPath, [path.join(PROJECT_ROOT, 'server/collab-server.mjs')], {
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir },
+    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, ...limits },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
@@ -144,18 +147,22 @@ async function startRoomServer(dataDir: string, port: number): Promise<RoomServe
  * on it. The server then ends and says that the port is in use, and this function tries once more, on another port.
  * A server that is started again for pages that are open cannot do that, because their addresses name its port.
  */
-async function startOnFreePort(dataDir: string, portOf: () => Promise<number> = freePort): Promise<RoomServer> {
+async function startOnFreePort(
+  dataDir: string,
+  portOf: () => Promise<number> = freePort,
+  limits: Limits = {},
+): Promise<RoomServer> {
   try {
-    return await startRoomServer(dataDir, await portOf());
+    return await startRoomServer(dataDir, await portOf(), limits);
   } catch (error) {
     if (!String(error).includes('already in use')) throw error;
-    return startRoomServer(dataDir, await portOf());
+    return startRoomServer(dataDir, await portOf(), limits);
   }
 }
 
 /** Starts a room server on a free port with a new, empty folder for its rooms. */
-async function newRoomServer(): Promise<RoomServer> {
-  return startOnFreePort(await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')));
+async function newRoomServer(limits: Limits = {}): Promise<RoomServer> {
+  return startOnFreePort(await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')), freePort, limits);
 }
 
 /**
@@ -486,6 +493,16 @@ async function readDialog(dialog: Locator): Promise<{ title: string; text: strin
     text: await dialog.locator('.la-dialog-body p').allInnerTexts(),
     buttons: (await dialog.locator('.la-dialog-footer .la-button').allInnerTexts()).map((label) => label.trim()),
   };
+}
+
+/** Waits for the page's dialog, closes it with its one button, and returns what it said. */
+async function readAndClose(page: Page): Promise<Awaited<ReturnType<typeof readDialog>>> {
+  const shown = page.locator('.la-dialog');
+  await shown.waitFor({ state: 'visible' });
+  const dialog = await readDialog(shown);
+  await shown.locator('.la-dialog-footer .la-button').click();
+  await shown.waitFor({ state: 'detached' });
+  return dialog;
 }
 
 /**
@@ -2296,16 +2313,6 @@ describe('a page on https:// whose browser does not let it connect to the server
     return session.page;
   }
 
-  /** Waits for the page's dialog, closes it, and returns what it said. */
-  async function readAndClose(page: Page): Promise<Dialog> {
-    const shown = page.locator('.la-dialog');
-    await shown.waitFor({ state: 'visible' });
-    const dialog = await readDialog(shown);
-    await shown.locator('.la-dialog-footer .la-button').click();
-    await shown.waitFor({ state: 'detached' });
-    return dialog;
-  }
-
   const readButtons = async (page: Page) => ({ share: await page.locator(SHARE).isVisible(), room: await page.locator(ROOM).count() });
 
   beforeAll(async () => {
@@ -2447,6 +2454,112 @@ describe('a site that names a server for its rooms in la-gram.config.json', () =
 
   it('names the server of the page’s address before the model is shared, when that is another one', () => {
     expect(elsewhere).toEqual([`The model goes to the server at localhost:${server!.port}, which the address of this page names.`]);
+  });
+});
+
+describe('a server that takes one room, and no model larger than the one of a new page', () => {
+  type Dialog = Awaited<ReturnType<typeof readDialog>>;
+  let server: RoomServer | undefined;
+  /** Number of triples in the model of a page that has just been opened. The server takes no more. */
+  let most = 0;
+  /** What *Share* says to Ana, whose model has one actor, and the number of triples in that model. */
+  const refused = { dialog: undefined as Dialog | undefined, triples: 0 };
+  /** The room's button in both pages once Ana has made an actor in the room, and the number of triples then. */
+  const grown = { buttons: [] as Array<Awaited<ReturnType<typeof roomButton>>>, triples: 0 };
+  /** What the tooltip of the room's button says to Ben once Ana has undone that. */
+  let undone = '';
+  /** What *Share* says to Cleo while Ana's room is on the server. */
+  let oneMore: Dialog | undefined;
+
+  /** Returns the number of triples in the page's model. */
+  const triplesIn = (page: Page) => page.evaluate(() => (window as any).__LA_GRAM_APP__.components.store.modelSize() as number);
+
+  /** Chooses *Share* in the page, and gives the room a name. */
+  async function share(page: Page, name: string): Promise<void> {
+    await page.locator(SHARE).click();
+    await answerPrompt(page, name);
+  }
+
+  /** Makes an actor in the page, and returns the number of triples in the model then. */
+  async function grow(page: Page): Promise<number> {
+    await dropActor(page, 300, 200);
+    return triplesIn(page);
+  }
+
+  beforeAll(async () => {
+    most = await triplesIn((await openPage('user=Nobody')).page);
+    server = await newRoomServer({ MAX_TRIPLES: String(most), MAX_ROOMS: '1' });
+    const query = `ws=ws://127.0.0.1:${server.port}`;
+    const { page: ana } = await openPage(`${query}&user=Ana`);
+    refused.triples = await grow(ana);
+    await share(ana, 'Web shop');
+    refused.dialog = await readAndClose(ana);
+
+    // Without the actor, the server takes the model.
+    await ana.locator(UNDO).click();
+    await until(async () => (await triplesIn(ana)) === most, 'Ana’s actor to be gone');
+    await share(ana, 'Web shop');
+    let room: string | undefined;
+    await until(async () => (room = await roomOf(ana)) !== undefined, 'Ana’s room', 30_000);
+    const ben = await join(server, room!, 'Ben');
+
+    grown.triples = await grow(ana);
+    const both = () => Promise.all([ana, ben].map(roomButton));
+    await until(async () => (await both()).every(({ text }) => text.includes('not saved')), 'both pages to say that the room is not saved');
+    grown.buttons = await both();
+
+    const { page: cleo } = await openPage(`${query}&user=Cleo`);
+    await share(cleo, 'Stock');
+    oneMore = await readAndClose(cleo);
+
+    await ana.locator(UNDO).click();
+    await until(async () => !(await roomButton(ben)).text.includes('not saved'), 'Ben’s page to say that the room is saved again');
+    undone = (await roomButton(ben)).title;
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('refuses to share a larger model, and the page shows the reason in the server’s words', () => {
+    expect(refused.triples).toBeGreaterThan(most);
+    expect(refused.dialog).toEqual({
+      title: 'Cannot share the model',
+      text: [
+        `The server at ws://127.0.0.1:${server!.port} gives this reason:`,
+        `The model has ${refused.triples} triples, and this server takes ${most} at most.`,
+      ],
+      buttons: ['Close'],
+    });
+  });
+
+  it('does not save the room once its model has grown larger, and says why to everybody in the room', () => {
+    const reason =
+      `The model has ${grown.triples} triples, and this server takes ${most} at most. ` +
+      'The server saves the room once the model is small enough.';
+    expect(grown.buttons.map(({ dot, warns, title }) => ({ dot, warns, title: title.replace(/since .+?,/, 'since …,') }))).toEqual(
+      ['Ana', 'Ben'].map(() => ({
+        dot: 'save-failed',
+        warns: true,
+        title: `Room "Web shop" — 1 other(s). The server has not saved the room since …, and gives this reason: ${reason}`,
+      })),
+    );
+  });
+
+  it('saves the room again once the change is undone', () => {
+    expect(undone).toBe('Room "Web shop" — 1 other(s). Everything is saved on the server.');
+  });
+
+  it('refuses a second room', () => {
+    expect(oneMore).toEqual({
+      title: 'Cannot share the model',
+      text: [
+        `The server at ws://127.0.0.1:${server!.port} gives this reason:`,
+        'This server takes 1 room at most, and it has that many now. Whoever runs the server can delete a room, or allow more rooms.',
+      ],
+      buttons: ['Close'],
+    });
   });
 });
 

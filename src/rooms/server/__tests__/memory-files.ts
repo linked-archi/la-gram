@@ -23,7 +23,7 @@ function errorWithCode(code: string, file: string): NodeJS.ErrnoException {
 export class MemoryFiles implements RoomFiles {
   /** Each file's content, by path. */
   readonly content = new Map<string, Uint8Array>();
-  /** When each file was last changed, by path, in milliseconds since 1970. */
+  /** When each file and each folder was last changed, by path, in milliseconds since 1970. */
   readonly modified = new Map<string, number>();
   readonly folders = new Set<string>();
   /** The steps taken, each as its operation and its file's name, such as `rename state.yjs.tmp`. */
@@ -60,6 +60,7 @@ export class MemoryFiles implements RoomFiles {
 
   /** Sets a file's content without taking a step, as a person or another program changes it. */
   put(file: string, content: Uint8Array | string): void {
+    if (!this.content.has(file)) this.modified.set(path.dirname(file), this.time);
     this.content.set(file, typeof content === 'string' ? new TextEncoder().encode(content) : content.slice());
     this.modified.set(file, this.time);
   }
@@ -94,6 +95,7 @@ export class MemoryFiles implements RoomFiles {
     this.modified.delete(from);
     this.content.set(to, bytes);
     this.modified.set(to, this.time);
+    for (const folder of [path.dirname(from), path.dirname(to)]) this.modified.set(folder, this.time);
   }
 
   async remove(file: string): Promise<void> {
@@ -102,13 +104,30 @@ export class MemoryFiles implements RoomFiles {
     this.step('remove', file);
     this.content.delete(file);
     this.modified.delete(file);
+    this.modified.set(path.dirname(file), this.time);
   }
 
   async makeDir(dir: string): Promise<void> {
     this.running();
     if (this.folders.has(dir)) return;
     this.step('makeDir', dir);
-    for (let folder = dir; !this.folders.has(folder); folder = path.dirname(folder)) this.folders.add(folder);
+    for (let folder = dir; !this.folders.has(folder); folder = path.dirname(folder)) {
+      this.folders.add(folder);
+      this.modified.set(folder, this.time);
+    }
+  }
+
+  /** Takes a step for each file in the folder and in the folders inside it, and one for each of the folders. */
+  async removeDir(dir: string): Promise<void> {
+    this.running();
+    if (!this.folders.has(dir)) return;
+    for (const name of await this.list(dir)) {
+      const entry = path.join(dir, name);
+      await (this.folders.has(entry) ? this.removeDir(entry) : this.remove(entry));
+    }
+    this.step('removeDir', dir);
+    this.folders.delete(dir);
+    this.modified.delete(dir);
   }
 
   async list(dir: string): Promise<string[]> {
@@ -129,8 +148,8 @@ export class MemoryFiles implements RoomFiles {
   async stat(file: string): Promise<{ size: number; modified: number }> {
     this.running();
     const bytes = this.content.get(file);
-    if (!bytes) throw errorWithCode('ENOENT', file);
-    return { size: bytes.length, modified: this.modified.get(file) ?? this.time };
+    if (!bytes && !this.folders.has(file)) throw errorWithCode('ENOENT', file);
+    return { size: bytes?.length ?? 0, modified: this.modified.get(file) ?? this.time };
   }
 
   async touch(file: string): Promise<void> {

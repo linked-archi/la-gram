@@ -1,11 +1,12 @@
 /**
- * Tests moving the rooms of earlier versions of the server into folders (key design decision 143), on files kept in
- * memory, so that a test can stop the migration before any of its steps, as a crash would.
+ * Tests moving the rooms of earlier versions of the server into folders (key design decision 143), and deleting the
+ * files that are left of them (key design decision 189). The files are kept in memory, so that a test can stop the
+ * program before any of its steps, as a crash would.
  */
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { LEGACY_DIR, MIGRATED_LIST, isAmbiguous, migrateRooms, type MigratedRoom } from '../migration.js';
+import { LEGACY_DIR, MIGRATED_LIST, deleteOldFiles, isAmbiguous, migrateRooms, type MigratedRoom } from '../migration.js';
 import { RoomStorage, linesOf } from '../storage.js';
 import { MemoryFiles, Stopped } from './memory-files.js';
 
@@ -249,5 +250,77 @@ describe('moving the rooms of an earlier version into folders (key design decisi
     const { moved } = await migrate(files, { run: 2 });
     // The room whose move stopped is finished with the id it was given first.
     expect(moved.map((room) => room.id)).toEqual(['migrated-room-1-0001', 'migrated-room-2-0001', 'migrated-room-2-0002']);
+  });
+});
+
+describe('deleting the files that an earlier version kept of a room (key design decision 189)', () => {
+  /** Returns the files in memory after a migration of the three rooms of `earlierDataFolder`. */
+  async function migratedDataFolder(): Promise<MemoryFiles> {
+    const files = earlierDataFolder();
+    await migrate(files);
+    return files;
+  }
+
+  /** Checks that nothing is left of the first room's old files, and everything of the other two rooms'. */
+  async function expectFirstDeleted(files: MemoryFiles, label = ''): Promise<void> {
+    expect(migratedList(files).map((room) => room.stem), label).toEqual([LONG, 'shop']);
+    expect(await files.list(path.join(DATA, LEGACY_DIR)), label).toEqual([...ROOM_FILES[LONG]!, MIGRATED_LIST, ...ROOM_FILES.shop]);
+  }
+
+  it('deletes them, takes the room out of the list, and leaves the room itself and the other rooms as they are', async () => {
+    const files = await migratedDataFolder();
+    const { id } = migratedList(files)[0]!;
+    expect(await deleteOldFiles(DATA, files, id)).toBe(true);
+    await expectFirstDeleted(files);
+    expect((await storageOn(files).list()).map((room) => room.name)).toEqual(['Review_One', LONG, 'shop']);
+    expect(await deleteOldFiles(DATA, files, id)).toBe(false);
+  });
+
+  it('can be done again after a crash at any step', async () => {
+    const all = await migratedDataFolder();
+    const before = all.steps.length;
+    const { id } = migratedList(all)[0]!;
+    await deleteOldFiles(DATA, all, id);
+    const steps = all.steps.slice(before);
+    expect(steps).toEqual([
+      ...['Review_One.nt', 'Review_One.trig', 'Review_One.ttl'].map((name) => `remove ${name}`),
+      'write migrated.json.tmp',
+      'rename migrated.json.tmp',
+      'syncDir legacy',
+    ]);
+    for (let stop = 0; stop < steps.length; stop++) {
+      const label = `stopped before step ${stop} of ${steps.length}`;
+      const files = await migratedDataFolder();
+      files.stopBefore(before + stop);
+      await expect(deleteOldFiles(DATA, files, id), label).rejects.toBeInstanceOf(Stopped);
+      files.restart();
+      // Only the list says which files are the room's, so the room stays in it until they are gone.
+      expect(await deleteOldFiles(DATA, files, id), label).toBe(stop <= steps.indexOf('rename migrated.json.tmp'));
+      await expectFirstDeleted(files, label);
+    }
+  });
+
+  it('does nothing for a room that has none, whether or not there is a legacy/', async () => {
+    const files = await migratedDataFolder();
+    const before = files.steps.length;
+    expect(await deleteOldFiles(DATA, files, 'shop-review-0001')).toBe(false);
+    expect(files.steps.length).toBe(before);
+    const empty = new MemoryFiles();
+    empty.folders.add(DATA);
+    expect(await deleteOldFiles(DATA, empty, 'shop-review-0001')).toBe(false);
+    expect(empty.steps).toEqual([]);
+  });
+
+  it('deletes only files of the room, whatever else a list edited by hand names', async () => {
+    const files = await migratedDataFolder();
+    const rooms = migratedList(files);
+    const shop = rooms.find((room) => room.stem === 'shop')!;
+    const edited = { ...shop, files: ['shop.nt', '../notes.txt', '../Review_One.nt', 'Review_One.nt', MIGRATED_LIST] };
+    files.put(legacy(MIGRATED_LIST), JSON.stringify({ format: 1, rooms: [...rooms.filter((room) => room !== shop), edited] }));
+    expect(await deleteOldFiles(DATA, files, shop.id)).toBe(true);
+    expect(files.content.has(legacy('shop.nt'))).toBe(false);
+    for (const kept of [top('notes.txt'), legacy('Review_One.nt'), legacy(MIGRATED_LIST), legacy('shop.trig')]) {
+      expect(files.content.has(kept), kept).toBe(true);
+    }
   });
 });

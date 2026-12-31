@@ -61,6 +61,16 @@ it('creates a folder and the folders above it, lists its files, and flushes it',
   expect(await nodeFiles.list(room)).toEqual(['room.json']);
 });
 
+it('removes a folder with everything in it, and does nothing when the folder is missing', async () => {
+  const room = path.join(dir, 'shop-review-0001');
+  await nodeFiles.makeDir(path.join(room, 'minutes'));
+  await nodeFiles.write(path.join(room, 'room.json'), '{}');
+  await nodeFiles.write(path.join(room, 'minutes', 'december.txt'), 'Agreed on the names.');
+  await nodeFiles.removeDir(room);
+  await nodeFiles.removeDir(room);
+  expect(await nodeFiles.list(dir)).toEqual([]);
+});
+
 it('throws ENOENT when the folder to list or flush is missing', async () => {
   await expect(nodeFiles.list(path.join(dir, 'missing'))).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(nodeFiles.syncDir(path.join(dir, 'missing'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -77,4 +87,16 @@ it('returns the size of a file and the time it was last changed, and sets that t
   await nodeFiles.touch(file);
   // Some file systems keep the time to the second only.
   expect((await nodeFiles.stat(file)).modified).toBeGreaterThanOrEqual(before - 1000);
+});
+
+it('returns when a folder was last changed, which is when a file in it was created or removed', async () => {
+  const room = path.join(dir, 'shop-review-0001');
+  await nodeFiles.makeDir(room);
+  const past = new Date(Date.UTC(2020, 0, 1));
+  for (const step of [() => nodeFiles.write(path.join(room, 'state.yjs'), 'state'), () => nodeFiles.remove(path.join(room, 'state.yjs'))]) {
+    utimesSync(room, past, past);
+    expect((await nodeFiles.stat(room)).modified).toBe(past.getTime());
+    await step();
+    expect((await nodeFiles.stat(room)).modified).toBeGreaterThan(past.getTime());
+  }
 });

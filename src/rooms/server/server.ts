@@ -11,9 +11,14 @@
  * its edits settle, and tells every client of the room which revision it saved, or that the save failed (key design
  * decision 141). A room whose save failed stays in memory, and the save is tried again until it succeeds.
  *
+ * `limits.ts` holds what the server takes at most. The server refuses to create a room whose model is too large, and
+ * one room more than it takes. If a room's model grows too large in use, the server saves the room only once the model
+ * is smaller again (key design decisions 187 and 188). It also deletes the rooms that nobody has changed for a number
+ * of days, if whoever runs it has set one (key design decision 189).
+ *
  * When the server starts, `migration.ts` moves the rooms of earlier versions, which were files named after the room,
  * into folders (key design decision 143). `commands.ts` holds the commands that work on the data folder while no
- * server uses it: `migrate`, `compact` and `restore`.
+ * server uses it: `migrate`, `compact`, `restore` and `delete`.
  *
  * The server also answers plain HTTP, from the rooms' saved files:
  *
@@ -52,7 +57,8 @@ import {
 } from '../protocol.js';
 import { DataFolderLock, LOCK_REFRESH_MS } from './data-lock.js';
 import { nodeFiles, type RoomFiles } from './files.js';
-import { migrateRooms } from './migration.js';
+import { DEFAULT_MAX_TRIPLES, inDays, largestSize, tooManyRooms, tooManyTriples, type RoomLimits } from './limits.js';
+import { deleteOldFiles, migrateRooms } from './migration.js';
 import { RoomWriter } from './room-snapshot.js';
 import {
   RoomStorage,
@@ -76,6 +82,13 @@ const CREATED_WAIT_MS = 10_000;
 const RETRY_FIRST_MS = 1_000;
 /** Longest wait between two tries of a failed save, in milliseconds. */
 const RETRY_MAX_MS = 60_000;
+/**
+ * Time after which a room that is in memory without a document leaves it again, in milliseconds. Hocuspocus loads a
+ * room's document right after it has accepted a client, so a room that has none by then has no client.
+ */
+const LOAD_WAIT_MS = 1_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 /** Start of every line that the server logs. */
 export const LOG = '[rooms-server]';
 /**
@@ -85,8 +98,8 @@ export const LOG = '[rooms-server]';
 const THIS_COMPUTER = '127.0.0.1';
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 
-/** Where a room server listens and keeps its rooms. */
-export interface RoomServerOptions {
+/** Where a room server listens and keeps its rooms, and what it takes at most. */
+export interface RoomServerOptions extends RoomLimits {
   /** TCP port of the WebSocket and HTTP server. With 0, the system chooses a free port. */
   port: number;
   /**
@@ -105,6 +118,10 @@ export interface RoomServerOptions {
    * default. A test that runs the server in its own process sets it to false.
    */
   stopOnSignals?: boolean;
+  /** Time from one search for rooms to delete to the next, in milliseconds. By default an hour. A test sets less. */
+  searchEvery?: number;
+  /** Returns the current time. A test moves it on. */
+  now?: () => Date;
 }
 
 /** A running room server. */
@@ -171,10 +188,14 @@ function readToken(token: string): RoomToken {
   if (fields.intent !== INTENTS.create && fields.intent !== INTENTS.join) {
     refuse(REFUSALS.protocol, `A token's intent is "${INTENTS.create}" or "${INTENTS.join}".`, { protocols: SPOKEN });
   }
+  // A number of triples that is no number is passed over, as if the client had not sent it. The model itself is
+  // checked when the server saves the room.
+  const triples = fields.triples as number;
   return {
     protocol: PROTOCOL,
     intent: fields.intent,
     ...(fields.name !== undefined ? { name: fields.name as string } : {}),
+    ...(Number.isSafeInteger(triples) && triples >= 0 ? { triples } : {}),
     ...(fields.generation !== undefined ? { generation: fields.generation as string } : {}),
   };
 }
@@ -189,6 +210,11 @@ function codeOf(err: unknown): string | undefined {
  */
 function sentence(message: string): string {
   return /[.!?]$/.test(message.trim()) ? message.trim() : `${message.trim()}.`;
+}
+
+/** Returns whether an error says that a model is too large to be saved. */
+function isTooLarge(err: unknown): err is RoomStorageError {
+  return err instanceof RoomStorageError && err.code === REFUSALS.tooLarge;
 }
 
 /**
@@ -244,13 +270,15 @@ function decoded(segment: string): string | undefined {
  * the address.
  */
 export async function startRoomServer(options: RoomServerOptions): Promise<RoomServer> {
-  const { dataDir } = options;
+  const { dataDir, maxTriples = DEFAULT_MAX_TRIPLES, maxRooms, deleteAfterDays } = options;
   const files = options.files ?? nodeFiles;
   const log = options.log ?? ((message: string) => console.log(`${LOG} ${message}`));
+  const now = options.now ?? (() => new Date());
   const lock = await DataFolderLock.take(dataDir, { files });
   /** Writes each room's model as la-gram writes it. */
   const writer = new RoomWriter();
-  const storage = new RoomStorage({ dataDir, files, log, trigOf: (lines) => writer.write(lines) });
+  const trigOf = (lines: string[]) => writer.write(lines);
+  const storage = new RoomStorage({ dataDir, files, log, now, trigOf, maxTriples });
 
   // Another process that took the lock over found this server's lock not refreshed, so it uses the rooms now. This
   // server must not write to them any more (key design decision 139). The refresh starts before the rooms of an
@@ -264,7 +292,8 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
   refresh.unref();
 
   try {
-    await migrateRooms({ dataDir, storage, files, log });
+    // A room of an earlier version moves whatever its size, so it moves through a storage without a limit.
+    await migrateRooms({ dataDir, storage: new RoomStorage({ dataDir, files, log, now, trigOf }), files, log, now });
   } catch (err) {
     clearInterval(refresh);
     await lock.release();
@@ -293,6 +322,19 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       if (authentications.get(id) === done) authentications.delete(id);
     });
     return run;
+  };
+
+  /**
+   * Adds a room to those in memory, and takes it out again after `LOAD_WAIT_MS` if it has no document by then.
+   * Hocuspocus loads none for a client that is refused, or whose connection ends while the server checks its token, and
+   * it calls no hook then. The room would stay in memory for ever, and count as a room that somebody is in.
+   */
+  const addRoom = (room: LiveRoom): void => {
+    rooms.set(room.id, room);
+    const timer = setTimeout(() => {
+      if (!room.document && rooms.get(room.id) === room) rooms.delete(room.id);
+    }, LOAD_WAIT_MS);
+    timer.unref();
   };
 
   /** Sends a message to every client of a room. */
@@ -327,7 +369,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     if (!opened) refuse(REFUSALS.roomMissing, `No room with the id ${id} has been created.`);
     const { record, state } = opened;
     const room: LiveRoom = { id, name: record.name, record, state, created: true, retryDelay: RETRY_FIRST_MS };
-    rooms.set(id, room);
+    addRoom(room);
     logOpened(id, opened);
     return room;
   };
@@ -357,9 +399,17 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     if ((known && !abandoned) || (!known && (await storage.exists(id)))) {
       refuse(REFUSALS.roomExists, `A room with the id ${id} has been created already, or is being created.`);
     }
-    const name = token.name ?? '';
-    if (known && abandoned) known.creator = { socketId, closed: false };
-    else rooms.set(id, { id, name, creator: { socketId, closed: false }, created: false, retryDelay: RETRY_FIRST_MS });
+    const tooLarge = tooManyTriples(token.triples ?? 0, maxTriples);
+    if (tooLarge) refuse(REFUSALS.tooLarge, tooLarge);
+    if (!known && maxRooms !== undefined) {
+      // A room that is being created has no folder yet, so the rooms in memory count as well. Nothing may be awaited
+      // from here until the new room is among them, so that two clients cannot both create the last room.
+      const all = new Set([...(await storage.ids()), ...rooms.keys()]);
+      if (all.size >= maxRooms) refuse(REFUSALS.tooManyRooms, tooManyRooms(maxRooms, deleteAfterDays));
+    }
+    const creator = { socketId, closed: false };
+    if (known) known.creator = creator;
+    else addRoom({ id, name: token.name ?? '', creator, created: false, retryDelay: RETRY_FIRST_MS });
   };
 
   /**
@@ -371,6 +421,12 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     room.saving = run;
     return run;
   };
+
+  /**
+   * Returns whether a room has changes that the server goes on trying to save. It does not if the model is too large,
+   * because only the people in the room can make it smaller.
+   */
+  const isKept = (room: LiveRoom): boolean => room.failure !== undefined && room.failure.code !== REFUSALS.tooLarge;
 
   /** Saves a room now. Never throws. */
   const saveNow = async (room: LiveRoom, document: Document): Promise<void> => {
@@ -395,8 +451,17 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
         broadcast(document, { type: MESSAGES.saved, generation, revision, stateVector });
       }
     } catch (err) {
+      const since = room.failure?.since ?? now().toISOString();
+      if (isTooLarge(err)) {
+        // The next change saves the room again, so there is no timer, and only the first failure is logged.
+        const message = `${err.message} The server saves the room once the model is small enough.`;
+        if (room.failure?.code !== err.code) log(`Room ${room.id} is not saved. ${message}`);
+        room.failure = { since, code: err.code, message };
+        broadcast(document, { type: MESSAGES.saveFailed, ...room.failure });
+        return;
+      }
       const code = codeOf(err) ?? (err instanceof RoomStorageError ? err.code : 'error');
-      room.failure = { since: room.failure?.since ?? new Date().toISOString(), code };
+      room.failure = { since, code };
       log(
         `Room ${room.id} could not be saved: ${sentence(err instanceof Error ? err.message : String(err))} ` +
           `It is tried again in ${room.retryDelay / 1000} s, and stays in memory until it is saved.`,
@@ -416,10 +481,44 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     room.retry = setTimeout(() => {
       room.retry = undefined;
       void save(room, document).then(() => {
-        if (!room.failure && document.getConnectionsCount() === 0) void server.hocuspocus.unloadDocument(document);
+        if (!isKept(room) && document.getConnectionsCount() === 0) void server.hocuspocus.unloadDocument(document);
       });
     }, room.retryDelay);
     room.retryDelay = Math.min(room.retryDelay * 2, RETRY_MAX_MS);
+  };
+
+  /** Whether the server is about to stop, so that it begins to delete no other room. */
+  let stopping = false;
+  /** The last search for old rooms. The server stops only once it has ended. */
+  let searching: Promise<void> = Promise.resolve();
+  /** Timer of the searches for old rooms. */
+  let search: ReturnType<typeof setInterval> | undefined;
+
+  /**
+   * Deletes each room that nobody has changed for `days` days, unless somebody is in it (key design decision 189).
+   * Never throws.
+   */
+  const deleteOldRooms = async (days: number): Promise<void> => {
+    const time = now().getTime() - days * DAY_MS;
+    const ids = await storage.ids().catch((err: unknown) => {
+      log(`The server could not search for rooms to delete: ${sentence(err instanceof Error ? err.message : String(err))}`);
+      return [];
+    });
+    for (const id of ids) {
+      if (stopping) return;
+      try {
+        // A client that asks for the room meanwhile waits for this task, and then learns that there is no such room.
+        await serialized(id, async () => {
+          if (rooms.has(id) || !(await storage.unchangedSince(id, time))) return;
+          await deleteOldFiles(dataDir, files, id);
+          const deleted = await storage.delete(id);
+          const name = deleted?.name === undefined ? '' : ` ("${deleted.name}")`;
+          log(`Room ${id}${name} is deleted, because nobody has changed it for ${inDays(days)}.`);
+        });
+      } catch (err) {
+        log(`Room ${id} is not deleted: ${sentence(err instanceof Error ? err.message : String(err))}`);
+      }
+    }
   };
 
   /** Waits until a document holds what a state vector says, or until `CREATED_WAIT_MS` has passed. */
@@ -485,6 +584,9 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     // comes back, and the other client does not. That client alone settles the two (key design decision 159). With
     // a delay, Hocuspocus would send both clients the two changes as one, and neither could tell.
     flushDelay: false,
+    // A client that sends a larger message loses its connection. The room client then leaves the room and says why (key
+    // design decision 185).
+    websocketOptions: { maxPayload: largestSize(maxTriples) },
 
     /** Checks a client's token before anything the client sent is applied (key design decision 137). */
     async onAuthenticate({ token, documentName, socketId }) {
@@ -546,10 +648,14 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       if (creator?.socketId === socketId) creator.closed = true;
     },
 
-    /** Keeps a room in memory while its saves fail, so that its changes are not lost (key design decision 141). */
+    /**
+     * Keeps a room in memory while the server goes on trying to save it, so that its changes are not lost (key design
+     * decision 141).
+     */
     async beforeUnloadDocument({ documentName, document }) {
+      const room = rooms.get(documentName);
       // Hocuspocus keeps the document when this hook throws. The object has no `message`, so nothing is logged.
-      if (rooms.get(documentName)?.failure) throw { reason: 'The room has changes that are not saved.' };
+      if (room && isKept(room)) throw { reason: 'The room has changes that are not saved.' };
       unloading.set(documentName, document);
     },
 
@@ -561,6 +667,9 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       if (room && room.document === document) {
         clearTimeout(room.retry);
         rooms.delete(documentName);
+        if (room.failure && room.record) {
+          log(`Everybody has left room ${room.id}, so the server has dropped the changes after revision ${room.record.revision}.`);
+        }
       }
     },
 
@@ -590,6 +699,9 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     },
 
     async onDestroy() {
+      stopping = true;
+      clearInterval(search);
+      await searching;
       clearInterval(refresh);
       await lock.release();
       writer.dispose();
@@ -632,6 +744,14 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       );
     }
     throw err;
+  }
+  if (deleteAfterDays !== undefined) {
+    const searchAgain = () => {
+      searching = searching.then(() => deleteOldRooms(deleteAfterDays));
+    };
+    searchAgain();
+    search = setInterval(searchAgain, options.searchEvery ?? HOUR_MS);
+    search.unref();
   }
   return {
     port: server.address.port,

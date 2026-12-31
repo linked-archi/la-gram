@@ -178,7 +178,7 @@ la-gram says why in a dialog, and the indicator goes back to *Share*:
 
 | Dialog | Says | What to do |
 |---|---|---|
-| *Cannot join the room* | *The server at … has no room with the id …. The room may have been deleted.* | check the address that you were given. If the room is on another server, `ws` in the address has to name that server. An address from an earlier version of la-gram no longer opens the room ([below](#earlier-versions)) |
+| *Cannot join the room* | *The server at … has no room with the id …. The room may have been deleted.* | check the address that you were given. If the room is on another server, `ws` in the address has to name that server. Some servers delete a room that nobody has changed for some days. An address from an earlier version of la-gram no longer opens the room ([below](#earlier-versions)) |
 | *Cannot join the room* | *"acme-review" is not a room's id. A room's id has 16 to 64 lowercase letters, digits and hyphens.* | check the address. An address that names a room by its name, as `?room=acme-review`, is from an earlier version of la-gram ([below](#earlier-versions)) |
 | *Cannot join the room* | *The server at … cannot read the room's files.* | whoever runs the server finds the reason in its log |
 | *Cannot join the room*, or *Cannot share the model* | *"localhost:1234" is not the address of a collaboration server. The address has to start with ws:// or wss://, as in wss://collab.example.org.* | correct [`ws`](../reference/url-parameters.md#ws) in the address of the page, here to `ws=ws://localhost:1234` |
@@ -186,7 +186,10 @@ la-gram says why in a dialog, and the indicator goes back to *Share*:
 | *Cannot join the room*, or *Cannot share the model* | *The browser does not let this page connect to wss://collab.example.org. The site's Content-Security-Policy does not allow it. …* | whoever runs the site that you opened la-gram on can allow the server ([Hosting the web app](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-behind-tls)) |
 | *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is older than this la-gram, or is not la-gram's.* | whoever runs the server updates it |
 | *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is newer than this la-gram.* | reload the page, or update la-gram |
-| *Cannot join the room*, or *Cannot share the model* | *The server at … gives this reason:* and then the reason | the reason is in the server's own words, for example that the model is larger than the server takes. If the words do not say what to do, ask whoever runs the server |
+| *Cannot share the model* | *The server at … gives this reason: The model has 55,909 triples, and this server takes 20,000 at most.* | whoever runs the server can let it take larger models. Or share a smaller model |
+| *Cannot share the model* | *The server at … gives this reason: The model is larger than the server takes.* | the model has too many bytes, most likely because of its pictures. Take out some pictures, or use smaller ones. Whoever runs the server can also let it take larger models |
+| *Cannot share the model* | *The server at … gives this reason: This server takes 1,000 rooms at most, and it has that many now. It deletes a room that nobody has changed for 14 days, so try again later.* | try again on another day, or ask whoever runs the server to make place |
+| *Cannot join the room*, or *Cannot share the model* | *The server at … gives this reason:* and then another reason | the reason is in the server's own words. If they do not say what to do, ask whoever runs the server |
 | *Cannot share the model* | *A room with the id … exists already.* | choose *Share* again, which creates a room with another id |
 | *Left the room* | why your window is no longer in the room that it was in | choose how to go on ([below](#left-the-room)) |
 | *Left the room* | *The room "…" does not say what its model is (it has no arch:Model), so la-gram cannot edit it.* | what the room holds is open in your window as a copy, completed as a file is when you open it. If the dialog also says that some of the room's lines are damaged, whoever runs the server can correct them |
@@ -238,12 +241,28 @@ every one of them, and *Everything is saved on the server.* from then on.
 
 If the server cannot save, on a full disk say, the indicator turns red and says *not saved*. Its tooltip says
 since when and why: *Room "Acme online shop" — 1 other(s). The server has not saved the room since 9:46:34 PM
-(EACCES), and keeps trying.* *Room details…* says the same in *Status*. If the people in the room can do something
-about it, the server can say so in its own words, which follow *and gives this reason:*. The server keeps the room in
-memory and tries again until it can, and the indicator turns green again then.
+(EACCES), and keeps trying.* *Room details…* says the same in *Status*. The server keeps the room in memory and tries
+again until it can, and the indicator turns green again then.
 
 1. While the indicator says *not saved*, you can go on editing: your changes still reach the others.
 2. When *not saved* goes, the server has saved the room again, with every change made until then.
+
+### When the model is too large for the server {#too-large}
+
+A server takes models up to a certain size. If the model grows larger than that in the room, the server does not save
+the room, and the tooltip gives the reason: *Room "Landscape" — 0 other(s). The server has not saved the room since
+3:18:39 PM, and gives this reason: The model has 20,002 triples, and this server takes 20,000 at most. The server saves
+the room once the model is small enough.* You can all go on editing, and each window has the whole model.
+
+!!! warning "Save the model to a file before you leave such a room"
+
+    When everybody has left it, the room goes back to what the server saved last.
+
+1. Choose *File › Save*, so that a file has the model with every change.
+2. Undo what made the model so large, such as an import, or delete what you do not need. When *not saved* goes, the
+   server has saved the room.
+3. If the model has to be so large, ask whoever runs the server to let it take larger models, and keep la-gram open
+   until they have. The window connects again by itself, and sends your changes.
 
 ## Without a connection {#offline}
 

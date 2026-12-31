@@ -1069,24 +1069,33 @@ describe('a window whose browser does not let it connect to the server (key desi
 });
 
 describe('a window that the server refuses for a reason of its own', () => {
-  const FULL = { code: 'too-many-rooms', message: 'This server has 1,000 rooms already.' };
+  /** A reason that la-gram does not know. */
+  const CLOSED = { code: 'in-maintenance', message: 'This server is being updated until 18:00.' };
   const STILL_HERE = 'The model is still in this window, which is no longer in the room.';
   const reasonGiven = ({ message }: { message: string }) => `The server at ${refusing.at(-1)!.url} gives this reason:\n${message}`;
 
-  it('shows the reason as the words of the server, and is outside the room', async () => {
-    refusing.push(await startRefusingServer(FULL));
-    const { url } = refusing[0]!;
-    const ben = await open({ through: url });
-    await eventually(() => expect(ben.said).toEqual([`Cannot join the room\n${reasonGiven(FULL)}`]));
+  it('shows the reason as the words of the server when it joins, and is outside the room', async () => {
+    refusing.push(await startRefusingServer(CLOSED));
+    const ben = await open({ through: refusing[0]!.url });
+    await eventually(() => expect(ben.said).toEqual([`Cannot join the room\n${reasonGiven(CLOSED)}`]));
     expect(ben.covered()).toBe(false);
     expect(ben.collaboration.room()).toBeUndefined();
+  });
 
-    const ana = await open({ room: null, through: url });
+  it.each([
+    CLOSED,
+    { code: 'too-large', message: 'The model has 50,165 triples, and this server takes 20,000 at most.' },
+    { code: 'too-many-rooms', message: 'This server takes 1,000 rooms at most, and it has that many now.' },
+  ])('shows the reason as the words of the server when it shares its model, and keeps the model: $code', async (refusal) => {
+    refusing.push(await startRefusingServer(refusal));
+    const ana = await open({ room: null, through: refusing[0]!.url });
+    const model = linesOf(ana.app.components.store as ObservableRdfStore);
     ana.answers.push('Web shop');
     ana.choose('share');
-    await eventually(() => expect(ana.said).toEqual([`Cannot share the model\n${reasonGiven(FULL)}`]));
+    await eventually(() => expect(ana.said).toEqual([`Cannot share the model\n${reasonGiven(refusal)}`]));
     expect(ana.collaboration.room()).toBeUndefined();
     expect(ana.address()).toBe('http://localhost/');
+    expect(linesOf(ana.app.components.store as ObservableRdfStore)).toEqual(model);
   });
 
   /**
@@ -1111,20 +1120,20 @@ describe('a window that the server refuses for a reason of its own', () => {
     const left = () =>
       [
         'Left the room',
-        reasonGiven(FULL),
+        reasonGiven(CLOSED),
         STILL_HERE,
         'You can save the model as a file, or share it as a new room, or join the room again.',
         'Save a copy… | Create a new room | Join the room again',
       ].join('\n');
-    const saved = await refusedInItsRoom(FULL, false, ['save', 'join']);
+    const saved = await refusedInItsRoom(CLOSED, false, ['save', 'join']);
     // The server refuses the window again, which is not in the room this time.
-    await eventually(() => expect(saved.said).toEqual([`Cannot join the room\n${reasonGiven(FULL)}`]));
+    await eventually(() => expect(saved.said).toEqual([`Cannot join the room\n${reasonGiven(CLOSED)}`]));
     expect(saved.asked).toEqual([left(), left()]);
     expect(saved.commands).toEqual(['save']);
 
     await refusing.pop()!.stop();
     await rm(dataDir!, { recursive: true });
-    const unsaved = await refusedInItsRoom(FULL, true, ['join', false, null]);
+    const unsaved = await refusedInItsRoom(CLOSED, true, ['join', false, null]);
     await eventually(() => expect(unsaved.asked).toHaveLength(3));
     expect(unsaved.asked).toEqual([left(), expect.stringMatching(/^Join the room again\n.*Your latest changes, which the room does not have, are lost/), left()]);
     expect(unsaved.said).toEqual([]);

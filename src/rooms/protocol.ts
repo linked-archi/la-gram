@@ -237,6 +237,8 @@ export const REFUSALS = {
    * design decision 185).
    */
   tooLarge: 'too-large',
+  /** The server has as many rooms as it takes, so it creates no other one (key design decision 188). */
+  tooManyRooms: 'too-many-rooms',
   /** The browser does not let the page connect to the server, which never hears of the client. */
   serverBlocked: 'server-blocked',
   /** The server has a reason that this client does not know. The refusal's message says what it is. */

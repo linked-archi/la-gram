@@ -200,7 +200,7 @@ All of them are optional.
 | `onPresence()` | somebody came, left, or opened or selected something | read `connection.presence()` again |
 | `onChanges(changes)` | your own changes have got further: `waiting`, `sent` or `saved` | [ask before changes are lost](#ask-before-changes-are-lost) |
 | `onSaved(saved)` | the server has saved a revision | the room can be read again after a crash of the server |
-| `onSaveFailed(failure)` | the server cannot save, on a full disk for example. It keeps trying. `failure` says since when, and has the error's `code`. It has a `message` in English if the people in the room can do something about it | show it. `onSaved` says when it works again |
+| `onSaveFailed(failure)` | the server could not save the room. `failure` says since when, and has the error's `code`, such as `ENOSPC` for a full disk. The server keeps trying. The code `too-large` means that the model has grown larger than the server takes. The server then saves the room once the model is small enough, and `failure` has a `message` in English that says so | show it. `onSaved` says when it works again |
 | `onRefused(refusal)` | your program is out of the room, without having left it | [see below](#when-the-server-refuses) |
 
 ## What your program has to do itself
@@ -281,6 +281,7 @@ English:
 | `protocol` | the client and the server speak different protocols, or what answers at the address is not a room server | update the older of the two. `protocols` lists what the server speaks |
 | `generation` | the room was replaced on the server, and your program had changes that were not saved | the store still has them. Save the model, or put it in a new room |
 | `too-large` | the model of the room that you create, or a change, is larger than the server takes | make a large change in smaller steps. For a model that is too large, use another server |
+| `too-many-rooms` | the server has as many rooms as it takes | show the `message`, which says whether the server deletes old rooms by itself. If it does, try again later. Otherwise use another server |
 | `room-unavailable` | the server cannot read the room's files | whoever runs the server finds the reason in its log |
 | `server-blocked` | the browser does not let your page connect to the server. This one does not come from the server, and the `message` has the browser's reason | give the server an address that your page may use ([below](#when-something-goes-wrong)) |
 | `unknown` | the server has a reason that this version of the client does not know | show the `message`, which is the server's |
