@@ -48,6 +48,34 @@ describe('a collaboration room written as la-gram writes a model (Req 9.9; key d
     expect(await writer.write([])).toBe('');
   });
 
+  it('writes blank nodes with the labels that they have in the room, so that the file stays the same at the next save', async () => {
+    const lines = [
+      ...linesOf(shop),
+      '<https://example.org/acme/shop/a> <https://example.org/p> _:b5_b0',
+      '_:b5_b0 <https://example.org/p> "see _:b7"',
+      '<https://example.org/acme/shop/r> <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( _:b5_b0 <https://example.org/p> _:n3-1 )>>',
+    ];
+    const trig = await writer.write(lines);
+    expect(new Set(trig.match(/_:[\w-]+/g))).toEqual(new Set(['_:b5_b0', '_:b7', '_:n3-1']));
+    expect(await writer.write(lines)).toBe(trig);
+  });
+
+  it('writes both triples of a line that somebody edited by hand', async () => {
+    const [a, b] = ['<https://example.org/acme/shop/a> <https://example.org/p> _:b0', '<https://example.org/acme/shop/b> <https://example.org/p> "2"'];
+    const lines = linesOf(shop);
+    expect(await writer.write([...lines, `${a} . ${b}`])).toBe(await writer.write([...lines, a, b]));
+  });
+
+  it('says which line of a model is damaged, and keeps nothing of that model for the next room', async () => {
+    const lines = linesOf(shop);
+    const trig = await writer.write(lines);
+    const blank = '_:b0 <https://example.org/p> "a blank node"';
+    for (const damaged of ['<https://example.org/acme/shop/z> <https://example.org/p> "cut', '_:b0 <https://example.org/p> "cut']) {
+      await expect(writer.write([blank, ...lines, damaged])).rejects.toThrow(`on line ${lines.length + 2}`);
+      expect(await writer.write(lines)).toBe(trig);
+    }
+  });
+
   it('reads the model and the metamodels it declares from the lines alone', () => {
     const lines = linesOf(shop);
     const { modelIri, metamodels } = modelOfLines(lines);
