@@ -21,6 +21,7 @@ la-gram is released, and how app.linked.archi installs each release, is in [RELE
   - [Run it](#run-it)
   - [Port and address](#port-and-address)
   - [Data directory](#data-directory)
+  - [Limits](#limits)
   - [Room files](#room-files)
   - [When a save fails](#when-a-save-fails)
   - [Rooms of earlier versions](#rooms-of-earlier-versions)
@@ -43,7 +44,8 @@ What la-gram needs from each:
   over HTTPS. Optionally `la-gram.config.json` beside `index.html`
   ([Deployment configuration file](https://app.linked.archi/la-gram/docs/reference/configuration/)).
 - **Collaboration**: Node 22 or later, or the server's container image, and one port, behind a TLS proxy for an
-  HTTPS site. The server has no authentication.
+  HTTPS site. The server has no authentication. The larger the models are, the more memory it needs
+  ([Limits](#limits)).
 - **Model repositories**: Node 20 or later and Git in CI, or la-gram-git's image; a token with
   Reporter and `api` on GitLab for the comment.
 
@@ -478,6 +480,100 @@ $ PORT=41234 DATA_DIR=/tmp/la-gram-docs-rooms npx @linked.archi/rooms-server
 [rooms-server] Room xddvyl5yt4vonrilnxg7mtj6du ("Acme online shop") loaded: revision 2 of generation 3aejqx3ytzfbolrt, 266 triples.
 ```
 
+### Limits
+
+| Variable | Values | Default |
+|---|---|---|
+| `MAX_TRIPLES` | the largest number of triples that the model of a room can have, a whole number from 1 | **100000** |
+| `MAX_ROOMS` | the largest number of rooms on the server, a whole number from 1 | **no limit** |
+| `DELETE_AFTER_DAYS` | the number of days after which the server deletes a room that nobody has changed, a whole number from 1 | **no room is deleted** |
+
+When it starts, the server says which of them are set:
+
+```console
+$ MAX_TRIPLES=20000 MAX_ROOMS=1000 DELETE_AFTER_DAYS=14 PORT=41234 DATA_DIR=/tmp/la-gram-docs-limits npx @linked.archi/rooms-server
+[rooms-server] 0.1.0, protocol 2: ws://localhost:41234, rooms in /tmp/la-gram-docs-limits
+[rooms-server] The model of a room can have 20,000 triples at most. There can be 1,000 rooms at most. A room that nobody has changed for 14 days is deleted.
+```
+
+With a value that is not a whole number from 1, it does not start:
+
+```console
+$ MAX_TRIPLES=20,000 PORT=41234 DATA_DIR=/tmp/la-gram-docs-limits npx @linked.archi/rooms-server
+[rooms-server] MAX_TRIPLES is "20,000", so the server does not start. Set MAX_TRIPLES to a whole number from 1, such as 20000.
+```
+
+**How large a model can be.** While somebody is in a room, the server has the room's whole model in its memory. A model
+that does not fit there ends the server for everybody, so there is always a limit. A server that takes larger models
+needs more memory ([How much memory it needs](packages/rooms-server/README.md#how-much-memory-it-needs)).
+
+- **Sharing a model that is too large:** the server refuses it before the window sends it, and the window shows the
+  server's words, such as *The model has 55,909 triples, and this server takes 20,000 at most.*
+- **A room whose model grows too large** is not saved until the model is small enough again. Everybody in the room
+  sees *not saved*, with the reason. Their changes still reach the others, and each window has the whole model. If
+  everybody leaves before the room is saved again, it goes back to its last saved revision.
+- **To take a larger model**, start the server again with a higher `MAX_TRIPLES`. The windows that are still open
+  connect again by themselves and send their changes, and the server saves them.
+- **A room that is too large already**, because the limit is lower now or the room is from an earlier version, opens
+  as before. Its next change is saved once the model is small enough.
+- **Bytes count too.** A model can have 500 bytes for each triple that the limit allows, and at least 1 MB. With a
+  limit of 20,000 triples, that is 10 MB. A model without pictures has 150 to 230 bytes for each triple, so only a
+  model with many pictures reaches this limit. A single message can have as many bytes, because a window sends the
+  model of a new room in one message. If that message is too large, the window says *The model is larger than the
+  server takes.*
+
+Here the limit was 260 triples. Jane shared the example with its 249 triples, and renamed an element. That made it 266
+triples, because la-gram also writes into the model who changed what, and when. Then she undid the change:
+
+```console
+$ MAX_TRIPLES=260 MAX_ROOMS=1 PORT=41234 DATA_DIR=/tmp/la-gram-docs-limits npx @linked.archi/rooms-server
+[rooms-server] 0.1.0, protocol 2: ws://localhost:41234, rooms in /tmp/la-gram-docs-limits
+[rooms-server] The model of a room can have 260 triples at most. There can be 1 room at most.
+[rooms-server] Room fadamuii2tfvip6kod5qxa2sia ("Acme online shop") created: generation fx6mj3s3bk5c2w7f, 249 triples.
+[rooms-server] Room fadamuii2tfvip6kod5qxa2sia is not saved. The model has 266 triples, and this server takes 260 at most. The server saves the room once the model is small enough.
+[rooms-server] Room fadamuii2tfvip6kod5qxa2sia is saved again, as revision 2.
+```
+
+**How many rooms.** With `MAX_ROOMS`, the server refuses to create one room more. The window shows the server's words:
+*This server takes 1,000 rooms at most, and it has that many now. It deletes a room that nobody has changed for 14 days,
+so try again later.* On a server without `DELETE_AFTER_DAYS`, the second sentence is *Whoever runs the server can delete
+a room, or allow more rooms.* People go on working in the rooms that are there, and can join them.
+
+- **What counts as a room:** each folder in the data directory whose name is a room id, whether somebody is in the room
+  or not, and each room that is being created. A folder that is left when a crash stops the creation of a room counts
+  too.
+- **To make place**, delete a room ([Commands](#commands)), or start the server again with a higher number.
+
+**How long a room stays.** With `DELETE_AFTER_DAYS`, the server looks for old rooms when it starts, and then every hour.
+It deletes a room whose last saved change is longer ago than that number of days, and logs each one. Here it was 31
+December:
+
+```console
+$ grep saved /tmp/la-gram-docs-old/toubjwong7yeuafr4k42c6of7y/room.json
+  "saved": "2026-12-11T14:15:11.917Z",
+$ DELETE_AFTER_DAYS=14 PORT=41234 DATA_DIR=/tmp/la-gram-docs-old npx @linked.archi/rooms-server
+[rooms-server] 0.1.0, protocol 2: ws://localhost:41234, rooms in /tmp/la-gram-docs-old
+[rooms-server] A room that nobody has changed for 14 days is deleted.
+[rooms-server] Room toubjwong7yeuafr4k42c6of7y ("Acme online shop") is deleted, because nobody has changed it for 14 days.
+```
+
+- **What is deleted:** the room's folder with everything in it, and the room's old files in `legacy/`, if the room is
+  from an earlier version.
+- **What counts as a change** is a new revision. `saved` in the room's `room.json` says when the last one was. To open
+  the room, or to read it over HTTP, is no change. The days on which the server does not run count too. A room from an
+  earlier version counts as changed when the server [moves it into a folder](#rooms-of-earlier-versions).
+- **What stays:** a room that somebody is in, however old it is. A room whose `room.json` cannot be read stays as well,
+  and the log names it at each search. So does a folder without a `room.json`, if it has a file in it that is not the
+  server's, such as your notes.
+
+> [!WARNING]
+> **A deleted room does not come back**
+>
+> Only a copy of the data directory still has it
+> ([Back up the rooms](packages/rooms-server/README.md#back-up-the-rooms)). Make such a copy before you set
+> `DELETE_AFTER_DAYS` for a server that has rooms already, because the server deletes the old ones as soon as it has
+> started.
+
 ### Room files
 
 Each room is a folder in the data directory, named by the room's id:
@@ -607,9 +703,12 @@ The app's indicator says *not saved*
 ([Collaboration](https://app.linked.archi/la-gram/docs/guide/collaboration/#saving)), and
 [`GET /rooms/<id>`](#http-api) says since when and why.
 
+A room whose model has grown too large is not tried again and again, because only the people in it can make the model
+smaller. The server saves it after the change that does so ([Limits](#limits)).
+
 Stopping the server, with Ctrl+C or SIGTERM, saves every room first. While a room's save fails, the server
 therefore does not stop until the save succeeds. Make room for it on the disk, or end the server with
-SIGKILL, which loses the edits it has not saved.
+SIGKILL, which loses the edits it has not saved. A room whose model is too large does not hold the server back.
 
 Here the room's folder was made read-only while Jane renamed an element, then writable again:
 
@@ -779,6 +878,7 @@ Commands that work on the folder with the rooms, while no server uses it:
                           when it starts
   compact <id>            start a new generation of a room from its model, which makes its state.yjs small again
   restore <id> <folder>   put a room back from a copy of its folder, as a new generation
+  delete <id>             delete a room, with everything that the server keeps of it
 
 compact and restore are for a room that nobody has open.
 
@@ -794,6 +894,9 @@ Environment variables:
                           every network interface. The server checks nobody, so whoever reaches it can read and
                           change every room
   DATA_DIR                folder with the rooms. Default: data/rooms in the current folder
+  MAX_TRIPLES             largest number of triples in the model of a room. Default: 100000
+  MAX_ROOMS               largest number of rooms. Default: no limit
+  DELETE_AFTER_DAYS       number of days after which a room that nobody has changed is deleted. Default: never
 ```
 
 - **Stop the server first.** A command takes the directory's `.lock`, as a server does. While a server uses
@@ -863,6 +966,19 @@ $ wc -l < /tmp/la-gram-docs-old-rooms/q5ndbdmz45cys6m6v7kulku37u/model.nt
   the copy does not. That is how a room recovers from a lost disk. `restore` takes everyone back to the
   copy's model.
 
+`delete` deletes a room: its folder with everything in it, and its old files in `legacy/`, if the room is from an
+earlier version. It is for somebody who asks that their model is deleted, and for making place on a server with
+[`MAX_ROOMS`](#limits). Here it deleted the room from the example in [Limits](#limits):
+
+```console
+$ DATA_DIR=/tmp/la-gram-docs-limits npx @linked.archi/rooms-server delete fadamuii2tfvip6kod5qxa2sia
+Room fadamuii2tfvip6kod5qxa2sia ("Acme online shop") is deleted.
+```
+
+- **Your copies still have the room.** If it has to be gone everywhere, delete its folder there too.
+- **A window that was in the room** still has the model. Once the server runs again, the window says that the server no
+  longer has the room, and offers to create a new room with the model.
+
 A command refuses an id that breaks the rule, such as a room's old name, before it reads anything:
 
 ```console
@@ -881,7 +997,7 @@ seconds after the edits settle:
 | Request | Answers |
 |---|---|
 | `GET /rooms` | every room, as JSON: `{"rooms": […]}`, each with its `id`, `name`, `generation`, `revision`, `saved`, and `stateBytes`, the size of its `state.yjs` |
-| `GET /rooms/<id>` | one room, as JSON: the same, with `created`, and `saveFailed`, which is `null` or says since when and why the room's saves fail |
+| `GET /rooms/<id>` | one room, as JSON: the same, with `created`, and `saveFailed`, which is `null` or says since when and why the room is not saved. It has a `message` if the people in the room can do something about it |
 | `GET /rooms/<id>.trig` | the room's last saved revision as TriG (`application/trig`), as its `model.trig` has it |
 | `GET /rooms/<id>.ttl` | the same as Turtle (`text/turtle`), as la-gram writes Turtle |
 | `GET /rooms/<id>.nt` | the same as N-Triples (`application/n-triples`), as its `model.nt` has it |
@@ -927,6 +1043,7 @@ What the server does not do, and what follows:
 | `Access-Control-Allow-Origin: *` on its HTTP API | any web page a user opens can read every room's model through that user's browser |
 | no TLS of its own | its traffic is readable on the network, and an HTTPS page cannot connect to it ([below](#tls-in-front-of-it)) |
 | a listener on this machine alone, unless `HOST` names another address | the network reaches it only when you decide so |
+| no limit for the number of connections, and none for the number of rooms unless you set one | somebody can fill its memory or its disk on purpose. If many people reach it, set all three [limits](#limits), and let the proxy limit the connections from one address |
 
 Give it a network only where that is acceptable, such as a workshop's or a team's private one. To restrict who
 reaches it, put it behind a proxy that authenticates, or a firewall that admits only your network. The app connects

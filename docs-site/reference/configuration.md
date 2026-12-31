@@ -192,7 +192,9 @@ everyone who opens la-gram there, and nobody has to put a server into an address
 
 - **The notice** shows in *Share this model*, before the model goes to the server, and in
   [*Room details…*](../guide/collaboration.md#room-menu) for everybody who joined the room from this deployment.
-  Say there who can read a room, how long the server keeps it, and where to ask.
+  Say there who can read a room, how long the server keeps it, and where to ask. The notice only tells people. What the
+  server does is set on the server, such as after how many days it deletes a room
+  ([Limits](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#limits)).
 - **An address wins over the file.** If the page's address names another server with [`ws`](url-parameters.md#ws),
   the window uses that one. *Share this model* then names that server in place of the notice, which is about the
   deployment's.

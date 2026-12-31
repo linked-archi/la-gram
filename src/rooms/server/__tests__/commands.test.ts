@@ -1,8 +1,8 @@
 /**
- * Tests the commands that work on a data folder while no server uses it: `migrate`, `compact` and `restore` (key
- * design decisions 140 and 143). They run on folders on the disk, as the program `rooms-server` runs them.
+ * Tests the commands that work on a data folder while no server uses it: `migrate`, `compact`, `restore` and `delete`
+ * (key design decisions 140, 143 and 189). They run on folders on the disk, as the program `rooms-server` runs them.
  */
-import { cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os, { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -265,6 +265,56 @@ describe('migrate (key design decision 143)', () => {
   });
 });
 
+describe('delete (key design decision 189)', () => {
+  it('deletes a room with everything that the server keeps of it, and says so with the room’s name', async () => {
+    const dataDir = await newFolder();
+    await roomWithHistory(dataDir);
+    await run(dataDir, 'compact', ID);
+    expect(await run(dataDir, 'delete', ID)).toEqual({ code: 0, out: [`Room ${ID} ("Shop review") is deleted.`], errors: [] });
+    expect(await readdir(dataDir)).toEqual([]);
+    expect(await run(dataDir, 'delete', ID)).toEqual({
+      code: 1,
+      out: [],
+      errors: [`No room with the id ${ID} has been created in ${dataDir}.`],
+    });
+  });
+
+  it('deletes the files that an earlier version of the server kept of the room, also when the room itself is gone', async () => {
+    const dataDir = await newFolder();
+    await writeFile(path.join(dataDir, 'shop.nt'), `${A} .\n`);
+    await writeFile(path.join(dataDir, 'stock.nt'), `${B} .\n`);
+    await run(dataDir, 'migrate');
+    const rooms = await storageOn(dataDir).list();
+    const idOf = (name: string) => rooms.find((room) => room.name === name)!.id;
+    const [shop, stock] = [idOf('shop'), idOf('stock')];
+    const legacy = path.join(dataDir, 'legacy');
+
+    expect(await run(dataDir, 'delete', shop)).toEqual({ code: 0, out: [`Room ${shop} ("shop") is deleted.`], errors: [] });
+    expect((await readdir(legacy)).sort()).toEqual(['migrated.json', 'stock.nt']);
+    // Somebody has deleted the folder of the other room by hand.
+    await rm(path.join(dataDir, stock), { recursive: true });
+    expect(await run(dataDir, 'delete', stock)).toEqual({ code: 0, out: [`Room ${stock} is deleted.`], errors: [] });
+    expect(await readdir(legacy)).toEqual(['migrated.json']);
+  });
+
+  it('deletes a room whose room.json cannot be read, which the server cannot open', async () => {
+    const dataDir = await newFolder();
+    await roomWithHistory(dataDir);
+    await writeFile(fileOf(dataDir, 'room.json'), '{ not JSON');
+    expect(await run(dataDir, 'delete', ID)).toEqual({ code: 0, out: [`Room ${ID} is deleted.`], errors: [] });
+    expect(await readdir(dataDir)).toEqual([]);
+  });
+
+  it('deletes no folder that is not a room’s, although its name is a room id', async () => {
+    const dataDir = await newFolder();
+    const copies = path.join(dataDir, 'copies-of-december');
+    await mkdir(copies);
+    await writeFile(path.join(copies, 'read-me.txt'), 'Copies of the rooms.\n');
+    expect(await run(dataDir, 'delete', 'copies-of-december')).toMatchObject({ code: 1, out: [] });
+    expect(await readdir(copies)).toEqual(['read-me.txt']);
+  });
+});
+
 describe('the commands', () => {
   it('refuse to run while another process uses the data folder, and name that process', async () => {
     const dataDir = await newFolder();
@@ -293,11 +343,14 @@ describe('the commands', () => {
     expect(await run(dataDir, 'help')).toEqual({ code: 0, out: [USAGE], errors: [] });
     expect(await run(dataDir, 'compress', ID)).toEqual({ code: 2, out: [], errors: [USAGE] });
     expect(await run(dataDir, 'restore', ID)).toEqual({ code: 2, out: [], errors: [USAGE] });
-    expect(await run(dataDir, 'compact', 'Shop review')).toEqual({
-      code: 2,
-      out: [],
-      errors: ['"Shop review" is not a room id. A room\'s id has 16 to 64 lowercase letters, digits and hyphens.'],
-    });
+    expect(await run(dataDir, 'delete')).toEqual({ code: 2, out: [], errors: [USAGE] });
+    for (const command of ['compact', 'delete']) {
+      expect(await run(dataDir, command, 'Shop review')).toEqual({
+        code: 2,
+        out: [],
+        errors: ['"Shop review" is not a room id. A room\'s id has 16 to 64 lowercase letters, digits and hyphens.'],
+      });
+    }
     await expect(stat(dataDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 

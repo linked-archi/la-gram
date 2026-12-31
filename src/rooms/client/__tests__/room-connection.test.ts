@@ -866,13 +866,15 @@ describe('a client that the server refuses', () => {
     expect(ben.keys()).toEqual(kept);
   });
 
-  it('passes on the words of a server that refuses it for a reason that it does not know', async () => {
-    const message = 'This server has 1,000 rooms already.';
-    const { url } = await refuseWith({ code: 'too-many-rooms', message });
+  it.each([
+    ['that it does not know', 'in-maintenance', REFUSALS.unknown, 'This server is being updated until 18:00.'],
+    ['of a server that has no place for one more room', 'too-many-rooms', REFUSALS.tooManyRooms, 'This server takes 1,000 rooms at most.'],
+  ])('passes on the words of the server that refuses it for a reason %s', async (_, sent, code, message) => {
+    const { url } = await refuseWith({ code: sent, message });
     const ana = client();
     ana.open(url, newRoomId(), INTENTS.create, 'Ana');
     // The whole model is unsaved, because the room was never created.
-    await eventually(() => expect(ana.refusals).toEqual([{ code: REFUSALS.unknown, message, unsaved: true }]));
+    await eventually(() => expect(ana.refusals).toEqual([{ code, message, unsaved: true }]));
   });
 
   it('tells the server the number of triples of the model to share before it sends the model, and nothing of that kind to join', async () => {

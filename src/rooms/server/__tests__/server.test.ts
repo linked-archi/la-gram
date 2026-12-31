@@ -7,168 +7,57 @@
  * the same server.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { HocuspocusProvider, MessageType, type onMessageParameters } from '@hocuspocus/provider';
+import { MessageType, type onMessageParameters } from '@hocuspocus/provider';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore, quadKey } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
-import {
-  GENERATION_ID,
-  INTENTS,
-  MARKS_MAP,
-  MESSAGES,
-  PROTOCOL,
-  REFUSALS,
-  TRIPLES_MAP,
-  covers,
-  type Refusal,
-  type StateVector,
-} from '../../protocol.js';
+import { GENERATION_ID, INTENTS, MESSAGES, PROTOCOL, REFUSALS, TRIPLES_MAP, covers, type StateVector } from '../../protocol.js';
 import { joinRoom, type RoomConnection } from '../../client/room-connection.js';
 import { DataFolderLockedError, LOCK_FILE } from '../data-lock.js';
 import { nodeFiles, type RoomFiles } from '../files.js';
-import { startRoomServer, type RoomServer } from '../server.js';
 import { endPrograms, runProgram, startServer } from './program.js';
+import {
+  A,
+  B,
+  change,
+  connect,
+  create,
+  created,
+  disks,
+  endAll,
+  eventually,
+  fillableFiles,
+  folders,
+  join,
+  messageOf,
+  newId,
+  refusalOf,
+  serve,
+  servers,
+  vectorOf,
+  type BareClient,
+} from './server-fixture.js';
 
 const MODEL = 'urn:la-gram:model/test';
 const TYPE = 'https://meta.linked.archi/archimate4/onto#ApplicationComponent';
-const A = '<urn:a> <urn:p> "A"';
-const B = '<urn:b> <urn:p> "B"';
-
-/** Waits until `check` passes, for up to 15 seconds. A message that crosses the socket arrives a little later. */
-const eventually = <T>(check: () => T | Promise<T>): Promise<T> => vi.waitFor(check, { timeout: 15_000, interval: 25 });
-
-let count = 0;
-/** Returns a new room id for a test. */
-const newId = () => `test-room-${String(++count).padStart(6, '0')}`;
-
-/** A Hocuspocus client that speaks the protocol by hand. */
-interface BareClient {
-  doc: Y.Doc;
-  provider: HocuspocusProvider;
-  /** The protocol's messages that the client received, in order. */
-  messages: Array<{ type: string } & Record<string, unknown>>;
-  /** The refusals that the client received, in order. */
-  refusals: Refusal[];
-  /** Resolves when the client has synced, which happens only once the server has accepted it. */
-  synced: Promise<void>;
-}
-
-/** Node's file operations, which fail each write with ENOSPC while `full` is set, as on a full disk. */
-function fillableFiles(): { files: RoomFiles; disk: { full: boolean } } {
-  const disk = { full: false };
-  const check = (file: string) => {
-    if (disk.full) throw Object.assign(new Error(`ENOSPC: no space left on device, write '${file}'`), { code: 'ENOSPC' });
-  };
-  const files: RoomFiles = {
-    ...nodeFiles,
-    async write(file, content) {
-      check(file);
-      return nodeFiles.write(file, content);
-    },
-  };
-  return { files, disk };
-}
-
-const clients: BareClient[] = [];
-const servers: RoomServer[] = [];
-const folders: string[] = [];
 const connections: RoomConnection[] = [];
-const disks: Array<{ full: boolean }> = [];
 /** The program that uses a port which a test starts the room server on. */
 let otherProgram: Server | undefined;
 
 afterEach(async () => {
   while (connections.length) connections.pop()?.leave();
-  while (clients.length) clients.pop()?.provider.destroy();
-  // A server keeps a room whose save fails until it is saved, and stops only then.
-  for (const disk of disks.splice(0)) disk.full = false;
-  for (const server of servers.splice(0)) await server.stop();
   endPrograms();
   otherProgram?.close();
   otherProgram = undefined;
-  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
+  await endAll();
 });
-
-/** Starts a server on a free port with a new data folder. */
-async function serve(more: { files?: RoomFiles; dataDir?: string; port?: number } = {}) {
-  const dataDir = more.dataDir ?? (await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')));
-  if (!more.dataDir) folders.push(dataDir);
-  const logs: string[] = [];
-  const server = await startRoomServer({
-    port: more.port ?? 0,
-    dataDir,
-    stopOnSignals: false,
-    log: (message) => logs.push(message),
-    ...(more.files ? { files: more.files } : {}),
-  });
-  servers.push(server);
-  return { server, dataDir, logs, url: `ws://127.0.0.1:${server.port}`, http: `http://127.0.0.1:${server.port}` };
-}
-
-/** Connects a bare client to a room with a token, which is sent as JSON unless it is `null`. */
-function connect(url: string, room: string, token: object | null): BareClient {
-  const doc = new Y.Doc();
-  let synced: () => void = () => undefined;
-  const client: BareClient = {
-    doc,
-    messages: [],
-    refusals: [],
-    synced: new Promise<void>((resolve) => (synced = resolve)),
-    provider: undefined as unknown as HocuspocusProvider,
-  };
-  client.provider = new HocuspocusProvider({
-    url,
-    name: room,
-    document: doc,
-    token: token === null ? null : JSON.stringify(token),
-    onSynced: () => synced(),
-    onStateless: ({ payload }) => client.messages.push(JSON.parse(payload)),
-    onAuthenticationFailed: ({ reason }) => client.refusals.push(JSON.parse(reason)),
-  });
-  clients.push(client);
-  return client;
-}
-
-const create = (url: string, room: string, name = 'Review One') => connect(url, room, { protocol: PROTOCOL, intent: INTENTS.create, name });
-const join = (url: string, room: string, generation?: string) =>
-  connect(url, room, { protocol: PROTOCOL, intent: INTENTS.join, ...(generation ? { generation } : {}) });
-
-/** Waits for the client's first refusal. */
-const refusalOf = (client: BareClient) => eventually(() => client.refusals[0] ?? Promise.reject(new Error('not refused yet')));
-
-/** Waits for a message of a type, the `n`th of that type, counted from 1. */
-const messageOf = (client: BareClient, type: string, n = 1) =>
-  eventually(() => client.messages.filter((m) => m.type === type)[n - 1] ?? Promise.reject(new Error(`no ${type} message yet`)));
-
-const vectorOf = (doc: Y.Doc): StateVector =>
-  Object.fromEntries([...Y.decodeStateVector(Y.encodeStateVector(doc))].map(([client, clock]) => [String(client), clock]));
-
-/** Changes the document as the binding does: the triples, and the client's mark in the same transaction. */
-function change(doc: Y.Doc, add: string[], remove: string[] = []): void {
-  doc.transact(() => {
-    for (const key of remove) doc.getMap(TRIPLES_MAP).delete(key);
-    for (const key of add) doc.getMap(TRIPLES_MAP).set(key, true);
-    doc.getMap(MARKS_MAP).set(String(doc.clientID), true);
-  });
-}
-
-/** Creates a room with the triples given, as the binding's `create` does, and waits for its first revision. */
-async function created(url: string, room: string, triples: string[] = [A]) {
-  const client = create(url, room);
-  await client.synced;
-  await messageOf(client, MESSAGES.room);
-  change(client.doc, triples);
-  client.provider.sendStateless(JSON.stringify({ type: MESSAGES.created, stateVector: vectorOf(client.doc) }));
-  const saved = await messageOf(client, MESSAGES.saved);
-  return { client, saved, generation: saved.generation as string };
-}
 
 describe('the room server refuses a client before it loads the room', () => {
   it('refuses a client that sends no token, as one of protocol 1 does, and names the protocols it speaks', async () => {

@@ -17,6 +17,8 @@
  * A crash can stop the move of a room at any step. Before the migration creates a room, it writes the stem and the
  * room's id to `legacy/migrating.json`. The next migration finishes that room first, with the same id, so each stem
  * becomes one room.
+ *
+ * `deleteOldFiles` deletes the files that `legacy/` keeps of a room, when the room itself is deleted.
  */
 import path from 'node:path';
 import { newRoomId } from '../protocol.js';
@@ -123,6 +125,62 @@ async function stemsIn(files: RoomFiles, dataDir: string): Promise<string[]> {
     .sort();
 }
 
+/** Returns a file of `legacy/` as JSON, or `undefined` if there is no such file. */
+async function readJson(files: RoomFiles, dataDir: string, name: string): Promise<unknown> {
+  let text: string;
+  try {
+    text = new TextDecoder().decode(await files.read(path.join(dataDir, LEGACY_DIR, name)));
+  } catch (err) {
+    if (codeOf(err) === 'ENOENT') return undefined;
+    throw err;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${LEGACY_DIR}/${name} in ${dataDir} is not JSON. Correct it or move it away, then try again.`);
+  }
+}
+
+/** Writes a file of `legacy/` whole: a temporary file, flushed, then renamed into place. */
+async function replace(files: RoomFiles, dataDir: string, name: string, content: string): Promise<void> {
+  const file = path.join(dataDir, LEGACY_DIR, name);
+  await files.write(file + TEMPORARY, content);
+  await files.rename(file + TEMPORARY, file);
+}
+
+/** Returns the rooms that `migrated.json` lists, or none if there is no such file. */
+async function readList(files: RoomFiles, dataDir: string): Promise<MigratedRoom[]> {
+  const value = (await readJson(files, dataDir, MIGRATED_LIST)) as { format?: unknown; rooms?: unknown } | undefined;
+  if (value !== undefined && (value.format !== LIST_FORMAT || !Array.isArray(value.rooms))) {
+    throw new Error(
+      `${LEGACY_DIR}/${MIGRATED_LIST} in ${dataDir} is not a list of moved rooms. Correct it or move it away, then try again.`,
+    );
+  }
+  return (value?.rooms ?? []) as MigratedRoom[];
+}
+
+/** Writes `migrated.json` with these rooms. */
+async function writeList(files: RoomFiles, dataDir: string, rooms: MigratedRoom[]): Promise<void> {
+  await replace(files, dataDir, MIGRATED_LIST, `${JSON.stringify({ format: LIST_FORMAT, rooms }, null, 2)}\n`);
+}
+
+/**
+ * Deletes the files that `legacy/` keeps of a room that moved out of an earlier version, and takes the room out of
+ * `migrated.json`. Returns whether there was such a room. The caller deletes the room itself after that, so that a
+ * deletion which a crash stops can be done again.
+ */
+export async function deleteOldFiles(dataDir: string, files: RoomFiles, id: string): Promise<boolean> {
+  const rooms = await readList(files, dataDir);
+  const moved = rooms.find((room) => room.id === id);
+  if (!moved) return false;
+  for (const name of moved.files.filter((name) => isFileOf(moved.stem, name))) {
+    await files.remove(path.join(dataDir, LEGACY_DIR, name));
+  }
+  await writeList(files, dataDir, rooms.filter((room) => room !== moved));
+  await files.syncDir(path.join(dataDir, LEGACY_DIR));
+  return true;
+}
+
 /**
  * Moves the rooms of earlier versions in a data folder into folders, and returns what it did. A room whose move a
  * crash stopped is finished first. The caller holds the data folder's lock.
@@ -138,38 +196,11 @@ export async function migrateRooms(options: MigrationOptions): Promise<Migration
   const legacy = path.join(dataDir, LEGACY_DIR);
   const decoder = new TextDecoder();
 
-  /** Writes a file of `legacy/` whole: a temporary file, flushed, then renamed into place. */
-  const replace = async (name: string, content: string) => {
-    const file = path.join(legacy, name);
-    await files.write(file + TEMPORARY, content);
-    await files.rename(file + TEMPORARY, file);
-  };
-
-  /** Returns a file of `legacy/` as JSON, or `undefined` if there is no such file. */
-  const readJson = async (name: string): Promise<unknown> => {
-    let text: string;
-    try {
-      text = decoder.decode(await files.read(path.join(legacy, name)));
-    } catch (err) {
-      if (codeOf(err) === 'ENOENT') return undefined;
-      throw err;
-    }
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw new Error(`${LEGACY_DIR}/${name} in ${dataDir} is not JSON. Correct it or move it away, then try again.`);
-    }
-  };
-
   /** Adds a room to `migrated.json`, unless the list has it already because a crash stopped the move after that. */
   const list = async (room: MigratedRoom) => {
-    const value = (await readJson(MIGRATED_LIST)) as { format?: unknown; rooms?: unknown } | undefined;
-    if (value !== undefined && (value.format !== LIST_FORMAT || !Array.isArray(value.rooms))) {
-      throw new Error(`${LEGACY_DIR}/${MIGRATED_LIST} in ${dataDir} is not a list of moved rooms. Correct it or move it away, then try again.`);
-    }
-    const rooms = (value?.rooms ?? []) as MigratedRoom[];
+    const rooms = await readList(files, dataDir);
     if (rooms.some((listed) => listed.id === room.id)) return;
-    await replace(MIGRATED_LIST, `${JSON.stringify({ format: LIST_FORMAT, rooms: [...rooms, room] }, null, 2)}\n`);
+    await writeList(files, dataDir, [...rooms, room]);
   };
 
   /**
@@ -208,7 +239,7 @@ export async function migrateRooms(options: MigrationOptions): Promise<Migration
   };
 
   const migration: Migration = { moved: [], left: [] };
-  const unfinished = (await readJson(MIGRATING)) as Partial<Moving> | undefined;
+  const unfinished = (await readJson(files, dataDir, MIGRATING)) as Partial<Moving> | undefined;
   if (unfinished !== undefined) {
     if (typeof unfinished.stem !== 'string' || typeof unfinished.id !== 'string') {
       throw new Error(`${LEGACY_DIR}/${MIGRATING} in ${dataDir} names no room. Correct it or move it away, then try again.`);
@@ -231,7 +262,7 @@ export async function migrateRooms(options: MigrationOptions): Promise<Migration
     }
     await files.makeDir(legacy);
     const moving: Moving = { stem, id: newId() };
-    await replace(MIGRATING, `${JSON.stringify(moving)}\n`);
+    await replace(files, dataDir, MIGRATING, `${JSON.stringify(moving)}\n`);
     migration.moved.push(await move(moving));
   }
 

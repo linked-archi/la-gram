@@ -10,6 +10,9 @@ export interface Variables {
   PORT?: string;
   HOST?: string;
   DATA_DIR: string;
+  MAX_TRIPLES?: string;
+  MAX_ROOMS?: string;
+  DELETE_AFTER_DAYS?: string;
 }
 
 /** A program that a test has started. */

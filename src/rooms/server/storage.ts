@@ -41,6 +41,7 @@ import {
   type StateVector,
 } from '../protocol.js';
 import { nodeFiles, type RoomFiles } from './files.js';
+import { tooLarge } from './limits.js';
 
 /** Name of the file in a room's folder that says what the room is, and which revision its files are. */
 export const ROOM_JSON = 'room.json';
@@ -55,6 +56,8 @@ const RECORD_FORMAT = 1;
 /** Number of random bytes in a generation's id: 80 bits, which base32 writes in 16 characters. */
 const GENERATION_BYTES = 10;
 const SHA256 = /^[0-9a-f]{64}$/;
+/** A file that the server itself writes into a room's folder: one of the four, a state kept, or a temporary file. */
+const OWN_FILE = /^(?:room\.json|model\.nt|model\.trig|state(?:\.[a-z2-7]{16})?\.yjs)(?:\.tmp)?$/;
 /** Largest number of a room's damaged lines logged one by one. If there are more, another message gives their total. */
 const LOGGED_LINES = 5;
 /** Largest number of characters of a damaged line that are logged. */
@@ -108,6 +111,12 @@ export interface ListedRoom extends RoomRecord {
   stateBytes: number;
 }
 
+/** A room that `delete` has deleted. */
+export interface DeletedRoom {
+  /** The room's name. Left out if the room's folder had no `room.json` that can be read. */
+  name?: string;
+}
+
 /** The files of a room's last revision, as `readRevision` gives them. */
 export interface SavedRevision {
   record: RoomRecord;
@@ -129,6 +138,11 @@ export interface RoomStorageOptions {
    * `RoomWriter.write`.
    */
   trigOf: (lines: string[]) => Promise<string>;
+  /**
+   * Largest number of triples that the model of a room can have. `create` and `save` refuse a larger model, and one
+   * that has more bytes than `largestSize` gives for this number. If left out, they take a model of any size.
+   */
+  maxTriples?: number;
   /** The file operations. Node's by default. */
   files?: RoomFiles;
   /**
@@ -143,7 +157,7 @@ export interface RoomStorageOptions {
 }
 
 /**
- * What a `RoomStorageError` is about. Three of the codes are the protocol's refusal codes for the same cases, so the
+ * What a `RoomStorageError` is about. Four of the codes are the protocol's refusal codes for the same cases, so the
  * server can pass them on to a client as they are.
  */
 export type RoomStorageErrorCode =
@@ -157,6 +171,8 @@ export type RoomStorageErrorCode =
   | typeof REFUSALS.roomMissing
   /** The document to save is not of the room's generation. */
   | typeof REFUSALS.generation
+  /** The model to save is larger than `maxTriples` allows. */
+  | typeof REFUSALS.tooLarge
   /** `room.json` cannot be read, or breaks its layout. */
   | 'invalid-record'
   /** `model.nt` is missing, so no new generation can be started from it. */
@@ -383,19 +399,20 @@ export class RoomStorage {
   }
 
   /**
+   * Returns the names in the data folder that are room ids, sorted. A folder without a `room.json` is among them,
+   * although its room has not been created, because it takes space as a room does.
+   */
+  async ids(): Promise<string[]> {
+    return ((await this.namesIn(this.dataDir)) ?? []).filter(isRoomId).sort();
+  }
+
+  /**
    * Returns the record of each room, sorted by id, with the size of its state. A folder without a `room.json`, and a
    * name that is not a room id, are left out. A room whose `room.json` cannot be read is left out and logged.
    */
   async list(): Promise<ListedRoom[]> {
-    let names: string[];
-    try {
-      names = await this.files.list(this.dataDir);
-    } catch (err) {
-      if (codeOf(err) === 'ENOENT') return [];
-      throw err;
-    }
     const rooms: ListedRoom[] = [];
-    for (const id of names.filter(isRoomId).sort()) {
+    for (const id of await this.ids()) {
       let record: RoomRecord | undefined;
       try {
         record = await this.readRecord(id);
@@ -465,7 +482,7 @@ export class RoomStorage {
    * `room.json`, the last of its files, is written.
    *
    * Throws a `RoomStorageError`:
-   * - `invalid-id` or `invalid-name`, before it touches the disk;
+   * - `invalid-id`, `invalid-name` or `too-large`, before it touches the disk;
    * - `room-exists`, if a room with this id has been created.
    */
   async create(id: string, name: string, doc: Y.Doc): Promise<RoomRecord> {
@@ -474,6 +491,7 @@ export class RoomStorage {
       throw new RoomStorageError('invalid-name', `A room's name has at most ${MAX_ROOM_NAME} characters.`);
     }
     const snapshot = snapshotOf(doc);
+    this.checkSize(snapshot.lines);
     return this.queued(id, async () => {
       if ((await this.recordText(folder)) !== undefined) {
         throw new RoomStorageError(REFUSALS.roomExists, `Room ${id} has been created already.`);
@@ -495,7 +513,9 @@ export class RoomStorage {
    * Throws a `RoomStorageError`:
    * - `invalid-id`, before it touches the disk;
    * - `room-missing`, if the room has not been created;
-   * - `generation`, if the room's generation is not the one given, because the document then has another Yjs history.
+   * - `generation`, if the room's generation is not the one given, because the document then has another Yjs history;
+   * - `too-large`, if the document has changed and its model is larger than `maxTriples` allows. The last revision
+   *   stays.
    *
    * An error of the file system, such as `ENOSPC`, leaves the last revision in place, or files that `open` finishes
    * as the next revision.
@@ -511,7 +531,59 @@ export class RoomStorage {
       }
       // A document encodes to the same bytes until it changes, also after it was loaded from them.
       if (sha256(snapshot.state) === record.sha256[STATE]) return record;
+      this.checkSize(snapshot.lines);
       return this.writeRevision(folder, this.nextRevision(record, snapshot.vector), snapshot);
+    });
+  }
+
+  /**
+   * Returns whether nobody has changed a room since a time, which is the time in milliseconds since 1970. A room's last
+   * change is its last saved revision.
+   *
+   * A folder without a `room.json` is what a creation or a deletion that did not finish has left. It counts as well,
+   * if it holds nothing but files of the server's own. Any other folder may be somebody's, such as a copy of the rooms,
+   * and the answer for it is `false`.
+   *
+   * Throws a `RoomStorageError`:
+   * - `invalid-id`, before it touches the disk;
+   * - `invalid-record`, if `room.json` cannot be read.
+   */
+  async unchangedSince(id: string, time: number): Promise<boolean> {
+    const folder = this.folderOf(id);
+    return this.queued(id, async () => {
+      const names = await this.namesIn(folder);
+      if (!names) return false;
+      if (names.includes(ROOM_JSON)) {
+        const record = await this.readRecord(id);
+        return record !== undefined && Date.parse(record.saved) < time;
+      }
+      return names.every((name) => OWN_FILE.test(name)) && (await this.files.stat(folder)).modified < time;
+    });
+  }
+
+  /**
+   * Deletes a room: its folder, with everything in it. Returns what the room was, or `undefined` if there is no such
+   * room. The id can then be used again.
+   *
+   * It deletes `room.json` first, so a crash leaves either the whole room or a folder that is no room any more. Such a
+   * folder is deleted as well, unless it holds a file that is not the server's own.
+   *
+   * Throws `invalid-id` for an id that breaks the rule, before it touches the disk.
+   */
+  async delete(id: string): Promise<DeletedRoom | undefined> {
+    const folder = this.folderOf(id);
+    return this.queued(id, async () => {
+      const names = await this.namesIn(folder);
+      if (!names) return undefined;
+      const isRoom = names.includes(ROOM_JSON);
+      if (!isRoom && !names.every((name) => OWN_FILE.test(name))) return undefined;
+      const record = isRoom ? await this.readRecord(id).catch(() => undefined) : undefined;
+      await this.files.remove(path.join(folder, ROOM_JSON));
+      // A power cut must not bring room.json back beside files that are gone.
+      await this.files.syncDir(folder);
+      await this.files.removeDir(folder);
+      await this.files.syncDir(this.dataDir);
+      return record ? { name: record.name } : {};
     });
   }
 
@@ -677,6 +749,13 @@ export class RoomStorage {
     return record;
   }
 
+  /** Throws `too-large` if a model has more triples or more bytes than `maxTriples` allows. */
+  private checkSize(lines: string[]): void {
+    const { maxTriples } = this.options;
+    const problem = maxTriples === undefined ? undefined : tooLarge(lines, maxTriples);
+    if (problem) throw new RoomStorageError(REFUSALS.tooLarge, problem);
+  }
+
   /** Replaces a file whole: writes and flushes a temporary file, and renames it into place. */
   private async replace(folder: string, name: string, content: Uint8Array | string): Promise<void> {
     const file = path.join(folder, name);
@@ -756,16 +835,21 @@ export class RoomStorage {
     }
   }
 
-  /** Removes the temporary files that a save stopped by a crash left in a room's folder. */
-  private async removeTemporaryFiles(folder: string): Promise<void> {
-    let names: string[];
+  /** Returns the names in a folder, or `undefined` if there is no such folder. */
+  private async namesIn(folder: string): Promise<string[] | undefined> {
     try {
-      names = await this.files.list(folder);
+      return await this.files.list(folder);
     } catch (err) {
-      if (codeOf(err) === 'ENOENT') return;
+      if (codeOf(err) === 'ENOENT' || codeOf(err) === 'ENOTDIR') return undefined;
       throw err;
     }
-    for (const name of names) if (name.endsWith(TEMPORARY)) await this.files.remove(path.join(folder, name));
+  }
+
+  /** Removes the temporary files that a save stopped by a crash left in a room's folder. */
+  private async removeTemporaryFiles(folder: string): Promise<void> {
+    for (const name of (await this.namesIn(folder)) ?? []) {
+      if (name.endsWith(TEMPORARY)) await this.files.remove(path.join(folder, name));
+    }
   }
 
   private newGeneration(): string {

@@ -341,6 +341,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         'Whoever runs the server can find the reason in its log.',
       ],
       [REFUSALS.tooLarge]: itsReason,
+      [REFUSALS.tooManyRooms]: itsReason,
       [REFUSALS.unknown]: itsReason,
       // A page on https:// cannot use a server on another computer without TLS, so the dialog says what it needs. If
       // the browser has another reason, the dialog shows the refusal's own message (key design decision 168).

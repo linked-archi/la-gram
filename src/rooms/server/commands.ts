@@ -1,11 +1,12 @@
 /**
- * The commands of the room server, which work on its data folder while no server uses it (key design decisions 140 and
- * 143). `bin.ts` runs one when the program is given the command's name:
+ * The commands of the room server, which work on its data folder while no server uses it (key design decisions 140, 143
+ * and 189). `bin.ts` runs one when the program is given the command's name:
  *
  *   migrate                 moves the rooms of earlier versions of the server into folders, as the server does when
  *                           it starts
  *   compact <id>            starts a new generation of a room from its model, which makes its state.yjs small again
  *   restore <id> <folder>   puts a room back from a copy of its folder, as a new generation
+ *   delete <id>             deletes a room, with everything that the server keeps of it
  *
  * Each command takes the data folder's lock, so it does not run while a server uses the folder. `compact` and
  * `restore` start a new generation of the room, and the server then refuses every client of the generation before.
@@ -17,7 +18,7 @@ import * as Y from 'yjs';
 import { isRoomId, isRoomName } from '../protocol.js';
 import { DataFolderLock, DataFolderLockedError, LOCK_REFRESH_MS } from './data-lock.js';
 import { nodeFiles, type RoomFiles } from './files.js';
-import { migrateRooms } from './migration.js';
+import { deleteOldFiles, migrateRooms } from './migration.js';
 import { RoomWriter } from './room-snapshot.js';
 import { MODEL_NT, ROOM_JSON, RoomStorage, docOfLines, linesOf, linesOfNt } from './storage.js';
 
@@ -33,6 +34,7 @@ export const USAGE = [
   '                          when it starts',
   '  compact <id>            start a new generation of a room from its model, which makes its state.yjs small again',
   '  restore <id> <folder>   put a room back from a copy of its folder, as a new generation',
+  '  delete <id>             delete a room, with everything that the server keeps of it',
   '',
   'compact and restore are for a room that nobody has open.',
   '',
@@ -48,6 +50,9 @@ export const USAGE = [
   '                          every network interface. The server checks nobody, so whoever reaches it can read and',
   '                          change every room',
   '  DATA_DIR                folder with the rooms. Default: data/rooms in the current folder',
+  '  MAX_TRIPLES             largest number of triples in the model of a room. Default: 100000',
+  '  MAX_ROOMS               largest number of rooms. Default: no limit',
+  '  DELETE_AFTER_DAYS       number of days after which a room that nobody has changed is deleted. Default: never',
 ].join('\n');
 
 /** Number of arguments of each command after its name. */
@@ -55,6 +60,7 @@ const ARGUMENTS = new Map([
   ['migrate', 0],
   ['compact', 1],
   ['restore', 2],
+  ['delete', 1],
 ]);
 /** Exit code of a command that failed. */
 const FAILED = 1;
@@ -212,9 +218,22 @@ export async function runCommand(args: string[], options: CommandOptions): Promi
     return 0;
   };
 
+  /** Deletes a room, and the files that `legacy/` keeps of it if it moved out of an earlier version of the server. */
+  const deleteRoom = async (): Promise<number> => {
+    const hadOldFiles = await deleteOldFiles(dataDir, files, id);
+    const deleted = await storage.delete(id);
+    if (!deleted && !hadOldFiles) {
+      printError(`No room with the id ${id} has been created in ${dataDir}.`);
+      return FAILED;
+    }
+    print(`Room ${id}${deleted?.name === undefined ? '' : ` ("${deleted.name}")`} is deleted.`);
+    return 0;
+  };
+
   try {
     if (name === 'migrate') return await migrate();
     if (name === 'compact') return await compact();
+    if (name === 'delete') return await deleteRoom();
     return await restore();
   } catch (err) {
     printError(`${name} stopped: ${messageOf(err)}`);

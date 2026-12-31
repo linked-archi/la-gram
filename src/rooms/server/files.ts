@@ -22,6 +22,8 @@ export interface RoomFiles {
   remove(file: string): Promise<void>;
   /** Creates a folder, and the folders above it that are missing. */
   makeDir(dir: string): Promise<void>;
+  /** Removes a folder with everything in it. Does nothing if there is no such folder. */
+  removeDir(dir: string): Promise<void>;
   /** Returns the names in a folder. Throws an error with the code `ENOENT` if there is no such folder. */
   list(dir: string): Promise<string[]>;
   /**
@@ -29,7 +31,10 @@ export interface RoomFiles {
    * power cut. Does nothing on a system that cannot flush a folder, such as Windows.
    */
   syncDir(dir: string): Promise<void>;
-  /** Returns a file's size in bytes, and when it was last changed, in milliseconds since 1970. */
+  /**
+   * Returns a file's size in bytes, and when it was last changed, in milliseconds since 1970. A folder is changed when
+   * a file in it is created, renamed or removed.
+   */
   stat(file: string): Promise<{ size: number; modified: number }>;
   /** Sets the time a file was last changed to now. */
   touch(file: string): Promise<void>;
@@ -61,6 +66,7 @@ export const nodeFiles: RoomFiles = {
   async makeDir(dir) {
     await mkdir(dir, { recursive: true });
   },
+  removeDir: (dir) => rm(dir, { recursive: true, force: true }),
   list: (dir) => readdir(dir),
   async syncDir(dir) {
     let handle;

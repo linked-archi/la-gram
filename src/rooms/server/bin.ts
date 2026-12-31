@@ -6,13 +6,14 @@
  * `server/collab-server.mjs` runs the same module from the source, so what a developer runs is what is published (key
  * design decision 163).
  *
- * The environment says where the server listens and where it keeps its rooms: `PORT`, `HOST` and `DATA_DIR`. `USAGE` in
- * `commands.ts` describes them.
+ * The environment says where the server listens and where it keeps its rooms, `PORT`, `HOST` and `DATA_DIR`, and what
+ * it takes at most, `MAX_TRIPLES`, `MAX_ROOMS` and `DELETE_AFTER_DAYS`. `USAGE` in `commands.ts` describes them.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PROTOCOL } from '../protocol.js';
 import { runCommand } from './commands.js';
+import { describeLimits, type RoomLimits } from './limits.js';
 import { LOG, startRoomServer } from './server.js';
 
 /** Port that la-gram looks for a room server on, unless the address of la-gram's page names another server. */
@@ -44,6 +45,19 @@ function portToListenOn(): number {
 }
 
 /**
+ * Returns the number that an environment variable names, or `undefined` if the variable is not set. Throws an error
+ * that says why if the value is not a whole number from 1. The error gives an example of one.
+ */
+function wholeNumber(name: string, example: number): number | undefined {
+  const value = setting(name);
+  if (value === undefined) return undefined;
+  if (!/^\d{1,9}$/.test(value) || Number(value) === 0) {
+    throw new Error(`${name} is "${value}", so the server does not start. Set ${name} to a whole number from 1, such as ${example}.`);
+  }
+  return Number(value);
+}
+
+/**
  * Returns the server's version, from the manifest of its package. The manifest is in the folder above the built
  * program's, or in `packages/rooms-server/` when Node runs this module from a checkout.
  */
@@ -61,14 +75,21 @@ function urlOf({ address, port }: { address: string; port: number }): string {
   return `ws://${address.includes(':') ? `[${address}]` : address}:${port}`;
 }
 
-/** Starts the server, and says where it listens and which version it is. */
+/** Starts the server, and says where it listens, which version it is and which limits are set. */
 async function serve(dataDir: string): Promise<void> {
-  const server = await startRoomServer({ port: portToListenOn(), address: setting('HOST'), dataDir });
+  const limits: RoomLimits = {
+    maxTriples: wholeNumber('MAX_TRIPLES', 20_000),
+    maxRooms: wholeNumber('MAX_ROOMS', 1_000),
+    deleteAfterDays: wholeNumber('DELETE_AFTER_DAYS', 14),
+  };
+  const server = await startRoomServer({ port: portToListenOn(), address: setting('HOST'), dataDir, ...limits });
   // The browser tests wait for `ws://` in this line before they connect.
   console.log(`${LOG} ${version()}, protocol ${PROTOCOL}: ${urlOf(server)}, rooms in ${dataDir}`);
   if (!ONLY_THIS_COMPUTER.test(server.address)) {
     console.log(`${LOG} Whoever can reach this port can read and change every room, because the server checks nobody.`);
   }
+  const sentences = describeLimits(limits);
+  if (sentences.length > 0) console.log(`${LOG} ${sentences.join(' ')}`);
 }
 
 async function main(args: string[]): Promise<void> {

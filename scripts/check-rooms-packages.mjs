@@ -334,6 +334,9 @@ try {
   const compacted = await runCommand(server, 'compact', room);
   check(compacted.includes(`Room ${room} ("Web shop") is compacted.`), `compact says that it compacted the room:\n${compacted}`);
   say(`rooms-server compact ${room}: done`);
+  const deleted = await runCommand(server, 'delete', room);
+  check(deleted === `Room ${room} ("Web shop") is deleted.`, `delete says that it deleted the room:\n${deleted}`);
+  say(`rooms-server delete ${room}: done`);
   say(values.image ? 'The image is as it should be.' : 'The packages are as they should be.');
 } catch (err) {
   failed = true;
