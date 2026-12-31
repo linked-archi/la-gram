@@ -73,8 +73,10 @@ export function roomState(facts: RoomFacts): RoomState {
     };
   }
   if (facts.saveFailed) {
-    const { since, code } = facts.saveFailed;
-    return { note: 'not saved', detail: `The server has not saved the room since ${timeOf(since)} (${code}), and keeps trying.` };
+    const { since, code, message } = facts.saveFailed;
+    const start = `The server has not saved the room since ${timeOf(since)}`;
+    // The server gives a reason in words when the people in the room can do something about it.
+    return { note: 'not saved', detail: message ? `${start}, and gives this reason: ${message}` : `${start} (${code}), and keeps trying.` };
   }
   return { detail: facts.changes === 'saved' ? 'Everything is saved on the server.' : 'Saving your changes.' };
 }

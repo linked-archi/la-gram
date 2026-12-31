@@ -123,7 +123,8 @@ export type DetailBlock =
   /** What the dialog is about: a picture, a name, a line under it and a note. */
   | { kind: 'header'; image?: string; title: string; subtitle?: string; note?: string }
   | { kind: 'heading'; text: string }
-  | { kind: 'text'; text: string }
+  /** A paragraph. With `links`, the web addresses in it are links. */
+  | { kind: 'text'; text: string; links?: boolean }
   /** Pages, each opened in the browser. */
   | { kind: 'links'; links: Array<{ label: string; href: string }> }
   /** Two columns; with `keys`, the first is keys to press, alternatives apart by " / ". */
@@ -156,10 +157,16 @@ export function detailLines(blocks: DetailBlock[]): string[] {
   });
 }
 
+/** Options of {@link Dialogs.prompt}. */
+export interface PromptOptions {
+  /** What to read before answering, above the field: each text is a paragraph, and the web addresses in it are links. */
+  sentences?: readonly string[];
+}
+
 /** The dialogs the UI needs. */
 export interface Dialogs {
   /** Ask for a line of text; `null` when cancelled. */
-  prompt(title: string, label: string, initial?: string): Promise<string | null>;
+  prompt(title: string, label: string, initial?: string, options?: PromptOptions): Promise<string | null>;
   /** Ask for several values at once; `null` when cancelled. */
   form(title: string, fields: FormField[], options?: FormOptions): Promise<FormValues | null>;
   /**
@@ -290,7 +297,9 @@ function modal<T>(
       // web component, so the event's target is the component, and its path begins with the part.
       const inner = e.composedPath()[0];
       const onControlPart = inner !== e.target && inner instanceof Element && inner.matches('button, summary, textarea');
-      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering && !onAnotherAnswer && !onControlPart) {
+      // On a link, Enter opens the link. Whoever reads what a dialog links to has not answered the dialog.
+      const onLink = inner instanceof HTMLAnchorElement;
+      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering && !onAnotherAnswer && !onControlPart && !onLink) {
         const primary = buttons.find((b) => b.primary);
         if (primary) {
           e.preventDefault();
@@ -324,13 +333,16 @@ function modal<T>(
 
 /** The DOM implementation, which has every dialog, the optional ones too. */
 export const domDialogs: Required<Dialogs> = {
-  prompt(title, label, initial = '') {
+  prompt(title, label, initial = '', { sentences = [] } = {}) {
     const input = el('input', { class: 'la-input', type: 'text', 'aria-label': label });
     input.value = initial;
     queueMicrotask(() => input.select());
+    const text = el('div', { id: 'la-prompt-text' }, ...sentences.map((sentence) => el('p', { class: 'la-details-text' }, ...linkedText(sentence))));
+    // The field has the focus when the dialog opens, so a screen reader reads the sentences as the field's description.
+    if (sentences.length > 0) input.setAttribute('aria-describedby', text.id);
     return modal<string | null>(
       title,
-      [el('label', { class: 'la-dialog-label', text: label }), input],
+      [...(sentences.length > 0 ? [text] : []), el('label', { class: 'la-dialog-label', text: label }), input],
       [
         { label: 'Cancel', value: () => null },
         { label: 'OK', value: () => input.value.trim() || null, primary: true },
@@ -789,7 +801,7 @@ export const domDialogs: Required<Dialogs> = {
         case 'heading':
           return el('div', { class: 'la-details-heading', text: block.text });
         case 'text':
-          return el('p', { class: 'la-details-text', text: block.text });
+          return el('p', { class: 'la-details-text' }, ...(block.links ? linkedText(block.text) : [block.text]));
         case 'links':
           return el(
             'div',

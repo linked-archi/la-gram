@@ -2,10 +2,13 @@
  * Collaboration in la-gram's window: create, join or leave a room, keep the model in sync, show who is here.
  *
  * ```
- * ?room=<id>               join the room with this id, on ws://localhost:1234
+ * ?room=<id>               join the room with this id, on the site's server
  * ?room=<id>&ws=wss://…    on another server
  * ?room=<id>&user=Ana      with the name that the others see
  * ```
+ *
+ * The site's server is the one that the deployment names in `la-gram.config.json` (Req 19.9, key design decision 184),
+ * and `ws://localhost:1234` if it names none.
  *
  * Without `?room`, nothing connects. The toolbar's "Share" asks for a name, then creates a room with a new id and
  * puts the window's model in it. Once the server has saved the room, the address bar gets `room=<id>`, and that
@@ -33,6 +36,7 @@
 
 import type { App } from '../app.js';
 import type { MountedUi } from '../ui/mount-ui.js';
+import type { RoomsConfig } from '../config.js';
 import { DataFactory } from 'n3';
 import type { NamedNode } from '@rdfjs/types';
 import { ObservableRdfStore, type StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
@@ -50,6 +54,7 @@ import {
   newRoomId,
   type OwnPresence,
   type PresenceState,
+  type RefusalCode,
   type RoomConnection,
   type RoomIntent,
   type RoomRefusal,
@@ -65,7 +70,7 @@ import { changesAtRisk, roomState, type RoomFacts, type RoomState } from './room
 
 export type { PresenceState } from '../rooms/client/index.js';
 
-/** Default collaboration server. */
+/** The collaboration server of a window when neither its address nor the deployment names one. */
 export const DEFAULT_COLLAB_SERVER = 'ws://localhost:1234';
 
 /** CSS marker for concepts another collaborator has selected. */
@@ -76,10 +81,13 @@ export interface CollaborationOptions {
   /** The room to join, from `?room=`. A value that is not a room id is reported, and nothing connects. */
   room?: string;
   /**
-   * Address of the collaboration server, from `?ws=`. {@link DEFAULT_COLLAB_SERVER} if left out. An address that cannot
-   * be a server's is reported when the window is to join or to create a room, and nothing connects.
+   * Address of the collaboration server, from `?ws=`. If left out, the window uses the deployment's server, or
+   * {@link DEFAULT_COLLAB_SERVER} if the deployment names none. An address that cannot be a server's is reported when
+   * the window is to join or to create a room, and nothing connects.
    */
   serverUrl?: string;
+  /** The server that the deployment names in its configuration, and what it tells people about that server (Req 19.9). */
+  deployment?: RoomsConfig;
   /**
    * The name that the others in a room see, from `?user=`. If left out, they see the name that the person has given
    * la-gram (`App.editorName`), else *Guest* and three digits.
@@ -124,7 +132,11 @@ async function tell(title: string, sentences: string[]): Promise<void> {
 export function startCollaboration(app: App, ui: MountedUi, options: CollaborationOptions = {}): Collaboration {
   const { eventBus } = app.components;
   const store = app.components.store;
-  const serverUrl = options.serverUrl ?? DEFAULT_COLLAB_SERVER;
+  /** The site's server: the one of every window whose address names none. */
+  const siteServer = options.deployment?.server ?? DEFAULT_COLLAB_SERVER;
+  const serverUrl = options.serverUrl ?? siteServer;
+  /** What the deployment tells people about its server. Empty for a window on another server. */
+  const notice = serverUrl === options.deployment?.server ? options.deployment.notice : [];
   /** The name of a person about whom la-gram knows nothing. It stays the same for as long as the window is open. */
   const guest = `Guest ${Math.floor(Math.random() * 900 + 100)}`;
   /**
@@ -151,12 +163,16 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   let peers: Array<{ name: string; color: string }> = [];
   let selection: string[] = [];
 
-  /** The address that opens this room in la-gram: the page with `room`, and `ws` when the server is not the default. */
+  /**
+   * The address that opens this room in la-gram: the page with `room`, and with `ws` when the server is not the site's
+   * own. Without `ws`, the address still opens the room after the site's server has moved to another address (key
+   * design decision 184).
+   */
   const invitation = (id: string): string => {
     // A room's id needs no encoding. A query may hold ":" and "/" as they are, so the server's address keeps them,
     // and reads as it was typed.
     const ws = encodeURIComponent(serverUrl).replace(/%3A/g, ':').replace(/%2F/g, '/');
-    const query = serverUrl === DEFAULT_COLLAB_SERVER ? `room=${id}` : `room=${id}&ws=${ws}`;
+    const query = serverUrl === siteServer ? `room=${id}` : `room=${id}&ws=${ws}`;
     return `${window.location.origin}${window.location.pathname}?${query}`;
   };
 
@@ -297,11 +313,13 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   };
 
   /**
-   * Says once why the window is not in the room, and what to do (key design decision 146). A room that the server
-   * replaced is not reported here, because the person has more than one way on from it ({@link offerWaysOn}).
+   * Returns the sentences that say why the server or the browser refused the window, and what to do (key design decision
+   * 146).
    */
-  const report = (refusal: RoomRefusal, intent: RoomIntent, id: string) => {
+  const reasonsOf = (refusal: RoomRefusal, id: string): string[] => {
     const newer = refusal.protocols?.length && refusal.protocols.every((p) => p > PROTOCOL);
+    // A link can name any server, so the dialog says that these words are not la-gram's own (key design decision 185).
+    const itsReason = [`The server at ${serverUrl} gives this reason:`, refusal.message];
     const lines: Record<string, string[]> = {
       [REFUSALS.protocol]: newer
         ? [`The collaboration server at ${serverUrl} is newer than this la-gram.`, 'Reload the page, or update la-gram, to use it.']
@@ -314,14 +332,16 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         'Check the address that you were given.',
       ],
       [REFUSALS.roomMissing]: [
-        `The server at ${serverUrl} has no room with the id ${id}.`,
-        'Check the address that you were given. Its "ws" must name the server that the room is on.',
+        `The server at ${serverUrl} has no room with the id ${id}. The room may have been deleted.`,
+        'Check the address that you were given. If the room is on another server, "ws" in the address has to name that server.',
       ],
       [REFUSALS.roomExists]: [`A room with the id ${id} exists already.`, 'Share the model again to create a new room.'],
       [REFUSALS.roomUnavailable]: [
         `The server at ${serverUrl} cannot read the room's files.`,
         'Whoever runs the server can find the reason in its log.',
       ],
+      [REFUSALS.tooLarge]: itsReason,
+      [REFUSALS.unknown]: itsReason,
       // A page on https:// cannot use a server on another computer without TLS, so the dialog says what it needs. If
       // the browser has another reason, the dialog shows the refusal's own message (key design decision 168).
       ...(window.location.protocol === 'https:' && new URL(serverUrl).protocol === 'ws:'
@@ -334,7 +354,12 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
           }
         : {}),
     };
-    void tell(titleOf(intent), lines[refusal.code] ?? [refusal.message]);
+    return lines[refusal.code] ?? [refusal.message];
+  };
+
+  /** Says once why the window is not in the room that it was to create or to join. */
+  const report = (refusal: RoomRefusal, intent: RoomIntent, id: string): void => {
+    void tell(titleOf(intent), reasonsOf(refusal, id));
   };
 
   const start = (id: string, intent: RoomIntent, name?: string) => {
@@ -484,8 +509,9 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         setIndicator();
       },
       onRefused: (refusal) => {
+        const wasInRoom = roomExists;
         leave();
-        if (refusal.code === REFUSALS.generation) void offerWaysOn(id);
+        if (wasInRoom) void offerWaysOn(id, refusal);
         else report(refusal, intent, id);
       },
       onPresence: onAwareness,
@@ -523,7 +549,13 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   const share = async (): Promise<boolean> => {
     // Checked before the name is asked for, so that nobody types one in vain.
     if (!hasServer(INTENTS.create)) return false;
-    const answer = await domDialogs.prompt('Share this model', 'Room name', app.session.modelLabel() || 'Model');
+    // The page's address can come from somebody else, and with it the server that gets the model. The dialog shows only
+    // the host, as the browser reads it, because the rest of the address can hold any words (key design decision 184).
+    const sentences =
+      serverUrl === siteServer
+        ? notice
+        : [`The model goes to the server at ${new URL(serverUrl).host}, which the address of this page names.`];
+    const answer = await domDialogs.prompt('Share this model', 'Room name', app.session.modelLabel() || 'Model', { sentences });
     const name = answer?.trim();
     if (!name) return false;
     if (!isRoomName(name)) {
@@ -535,39 +567,69 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   };
 
   /**
-   * Tells the person that the window is out of a room that the server replaced, with changes that the room never got,
-   * and offers the ways on: save the model, share it as a new room, or join the room again without the changes (key
-   * design decision 157).
+   * Returns the ways on for a person whose window is out of its room: `create` to share the model as a new room, and
+   * `join` to join the room again. A way that the server would refuse as well is `false` (key design decision 186).
+   */
+  const waysAfter = (code: RefusalCode): { create: boolean; join: boolean } => {
+    // A server that speaks another protocol takes nothing from this window.
+    if (code === REFUSALS.protocol) return { create: false, join: false };
+    // A new room would get the whole model, and with it the change that is too large.
+    return { create: code !== REFUSALS.tooLarge, join: code !== REFUSALS.roomMissing };
+  };
+
+  /** Returns the sentences that say why the window is out of the room that it was in, and what the person can do. */
+  const leftRoomWords = (refusal: RoomRefusal, id: string): string[] => {
+    const { code, unsaved } = refusal;
+    const { create, join } = waysAfter(code);
+    if (unsaved && (code === REFUSALS.generation || code === REFUSALS.tooLarge)) {
+      // The refusal is about the person's latest changes, so the sentences are about them.
+      return [
+        code === REFUSALS.generation
+          ? 'The room was replaced on the server, and your latest changes could not go into it.'
+          : `Your latest changes are too large for the server at ${serverUrl}, so they could not go into the room.`,
+        'They are still in this window, which is no longer in the room.',
+        `You can save the model with them as a file, ${create ? 'share it as a new room, ' : ''}or join the room again without them.`,
+      ];
+    }
+    return [
+      ...(code === REFUSALS.roomMissing ? [`The server at ${serverUrl} no longer has the room.`] : reasonsOf(refusal, id)),
+      'The model is still in this window, which is no longer in the room.',
+      `You can save the model as a file${create ? ', or share it as a new room' : ''}${join ? ', or join the room again' : ''}.`,
+    ];
+  };
+
+  /**
+   * Tells the person why the window is out of the room that it was in, and offers the ways on (key design decisions 157
+   * and 186).
    *
    * The dialog comes back after a way that leaves the window outside a room, so that the person can save a copy first
    * and then choose how to go on.
    */
-  const offerWaysOn = async (id: string): Promise<void> => {
+  const offerWaysOn = async (id: string, refusal: RoomRefusal): Promise<void> => {
+    const { create, join: joinAgain } = waysAfter(refusal.code);
     // The window is in a room again once the person has chosen one of the ways into a room.
     while (!roomId) {
-      const way = await domDialogs.ask(
-        'Left the room',
-        [
-          'The room was replaced on the server, and your latest changes could not go into it.',
-          'They are still in this window, which is no longer in the room.',
-          'You can save the model with them as a file, share it as a new room, or join the room again without them.',
-        ],
-        [
-          { value: 'save', label: 'Save a copy…', primary: true },
-          { value: 'create', label: 'Create a new room' },
-          { value: 'join', label: 'Join the room again' },
-        ],
-      );
+      const way = await domDialogs.ask('Left the room', leftRoomWords(refusal, id), [
+        { value: 'save', label: 'Save a copy…', primary: true },
+        ...(create ? [{ value: 'create', label: 'Create a new room' }] : []),
+        ...(joinAgain ? [{ value: 'join', label: 'Join the room again' }] : []),
+      ]);
       if (way === 'save') {
         await ui.runCommand({ command: 'save' });
+        // Without a way into a room there is nothing left to choose.
+        if (!create && !joinAgain) return;
       } else if (way === 'create') {
         await share();
       } else if (way === 'join') {
-        const sure = await domDialogs.confirm(
-          'Join the room again',
-          "Joining replaces the model in this window with the room's. Your latest changes, which the room does not have, are lost unless you have saved a copy.",
-          { confirmLabel: 'Join the room again', danger: true },
-        );
+        // Nothing can be lost if the server has saved every change of this window.
+        const sure =
+          !refusal.unsaved ||
+          (await domDialogs.confirm(
+            'Join the room again',
+            "Joining replaces the model in this window with the room's. " +
+              'Your latest changes, which the room does not have, are lost unless you have saved a copy.',
+            { confirmLabel: 'Join the room again', danger: true },
+          ));
         if (sure && !roomId) join(id);
       } else {
         return;
@@ -589,6 +651,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
           ['Status', roomState(facts()!).detail],
         ],
       },
+      ...notice.map((text): DetailBlock => ({ kind: 'text', text, links: true })),
       // Only a person with no name of their own needs to be told where to give one.
       { kind: 'text', text: `The others see you as ${name}.${name === guest ? ' To give your name, choose File › Settings… › You.' : ''}` },
       ...(address

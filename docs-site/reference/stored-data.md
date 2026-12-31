@@ -4,10 +4,19 @@ description: What la-gram keeps in the browser's or the desktop app's storage, u
 ---
 # Data kept on your machine
 
-la-gram has no server of its own and no account: what it remembers, it keeps on your machine. In the
+la-gram has no account: what it remembers, it keeps on your machine. In the
 web app that is this browser profile's storage for the app's site; in the desktop app, the app's own
-storage on the computer. None of it is in the model, and la-gram sends none of it to a server of its
-own: a Git token goes only to its Git host, when you use Git storage.
+storage on the computer. None of it goes to a server by itself:
+
+- A Git token goes only to its Git host, when you use [Git storage](../guide/git.md).
+- The name and the email address that you give in *File › Settings… › You* are written into the models that you
+  edit ([Last changed](../guide/properties.md#last-changed)), and into your commits. The others in a
+  [collaboration room](../guide/collaboration.md#your-name) see the name.
+
+**A model that is in a room is on the room's server too**, with the names and email addresses that are in the
+model. It gets there when you choose *Share*, and when you open another model while you are in a room. *Room
+details…* shows which server that is, and what the site says about it
+([Which server](../guide/collaboration.md#server)).
 
 | Where | Holds |
 |---|---|

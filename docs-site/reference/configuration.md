@@ -4,13 +4,18 @@ description: The la-gram.config.json file a deployment puts beside the web app, 
 ---
 # Deployment configuration file
 
-A deployment of la-gram can set, for everyone who uses it, which modules it offers and how Git storage
-behaves. It does so in one optional file, `la-gram.config.json`. Without the file, la-gram uses its own
-defaults: every module on, any Git host, tokens remembered when the user asks.
+A deployment of la-gram can set, for everyone who uses it, which modules it offers, which metamodels its
+*Metamodels* menu lists, which collaboration server its rooms are on, and how Git storage behaves. It does so
+in one optional file, `la-gram.config.json`. Without the file, la-gram uses its own defaults: every module on,
+its own list of metamodels, a collaboration server on the user's own computer, any Git host, tokens remembered
+when the user asks.
 
 | Key | Values | Default |
 |---|---|---|
 | [`modules.<id>`](#modules) | `on`, `off`, `unavailable` | **`on`** |
+| [`metamodels.offered`](#metamodels) | `"all"`, or a list of metamodel IRIs | **la-gram's own fourteen** |
+| [`rooms.server`](#rooms) | the address of a collaboration server, `wss://…` or `ws://…` | **`ws://localhost:1234`** |
+| [`rooms.notice`](#rooms) | a list of texts about that server | **none** |
 | [`git.hosts[]`](#git-hosts) | a list of hosts, each with `host`, `kind` and optionally `api` | **absent: any host** |
 | [`git.rememberTokens`](#git-remembertokens) | `ask`, `never` | **`ask`** |
 | [`git.defaults.repository`](#git-defaults) | an `https://` repository address | **none: the last one used** |
@@ -30,7 +35,8 @@ the deployment allows.
   configuration, and la-gram's defaults apply.
 - **A file that fails the check** is reported, and the modules it governs do not start: Git storage stays
   off until the file is fixed. A deployment that meant to restrict the Git hosts must not end up with no
-  restriction at all.
+  restriction at all. la-gram uses nothing else of the file either, so its metamodels and its collaboration
+  server are la-gram's defaults too.
 - **A file that passes** applies at once, to every user of the deployment.
 
 Two ways to put it in place:
@@ -49,6 +55,11 @@ A complete file, with every key:
 ```json title="la-gram.config.json"
 {
   "modules": { "git": "on" },
+  "metamodels": { "offered": "all" },
+  "rooms": {
+    "server": "wss://collab.example.org",
+    "notice": ["Everybody in Acme's network can read and change every room."]
+  },
   "git": {
     "hosts": [
       { "host": "github.com", "kind": "github" },
@@ -168,6 +179,57 @@ Every metamodel of the catalogue:
 ```json title="la-gram.config.json"
 { "metamodels": { "offered": "all" } }
 ```
+
+## `rooms` {#rooms}
+
+`rooms` names the deployment's [collaboration server](../guide/collaboration.md#server). *Share* then works for
+everyone who opens la-gram there, and nobody has to put a server into an address.
+
+| Key | Values | Without it |
+|---|---|---|
+| `server` | the server's address, which starts with `wss://` or `ws://` | **`ws://localhost:1234`**, a server on the user's own computer |
+| `notice` | what people have to know about the server: a list of texts, one for each paragraph. A web address in a text becomes a link | **none**: la-gram says nothing about the server |
+
+- **The notice** shows in *Share this model*, before the model goes to the server, and in
+  [*Room details…*](../guide/collaboration.md#room-menu) for everybody who joined the room from this deployment.
+  Say there who can read a room, how long the server keeps it, and where to ask.
+- **An address wins over the file.** If the page's address names another server with [`ws`](url-parameters.md#ws),
+  the window uses that one. *Share this model* then names that server in place of the notice, which is about the
+  deployment's.
+- **The addresses that people pass on do not name the server**, because the page they open knows it. When the
+  server moves with its rooms, change `rooms.server`, and those addresses still open their rooms.
+- **The browser has to allow the connection.** From a page on HTTPS, it connects to `wss://` addresses only, and
+  the site's Content-Security-Policy has to allow the server in `connect-src`
+  ([Hosting the web app](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-behind-tls)).
+- **la-gram 0.7.0 is the first version that knows the key.** An earlier one tells every visitor that it ignored
+  `rooms`, so update la-gram first.
+
+An address of another kind fails the check, and so does a notice that is not a list, or that has no server:
+
+```text
+la-gram.config.json: rooms.server must be an address that starts with ws:// or wss://, not "collab.example.org". Git storage is off until it is fixed.
+la-gram.config.json: rooms.notice must be a list of texts, one for each paragraph, not "Everybody can read it.". Git storage is off until it is fixed.
+la-gram.config.json: rooms.notice needs rooms.server, the server that it is about. Git storage is off until it is fixed.
+```
+
+Acme's server, with two paragraphs about it:
+
+```json title="la-gram.config.json"
+{
+  "rooms": {
+    "server": "wss://collab.example.org",
+    "notice": [
+      "Rooms are for Acme's architects. Everybody in Acme's network can read and change every room.",
+      "A room is deleted 30 days after its last change. Questions: https://wiki.example.org/rooms"
+    ]
+  }
+}
+```
+
+1. Open la-gram on Acme's site, and choose *Share*: *Share this model* shows both paragraphs above *Room name*, and
+   the wiki's address is a link.
+2. Choose *OK*. Once the server has saved the room, choose *Copy address* in the room's menu. The address has `room`,
+   and no `ws`.
 
 ## `git.hosts` {#git-hosts}
 
@@ -342,8 +404,9 @@ la-gram.config.json: git.defaults.repository is an address with credentials in i
 
 ## Unknown keys {#unknown-keys}
 
-A key la-gram does not know at the top of the file, in `git` or in `git.defaults` is **reported and
-ignored**: la-gram says which, in a message and in the browser's console, and uses the rest of the file.
+A key la-gram does not know at the top of the file, in `metamodels`, in `rooms`, in `git` or in `git.defaults`
+is **reported and ignored**: la-gram says which, in a message and in the browser's console, and uses the rest of
+the file.
 The exception is a key inside a `git.hosts` entry, which fails the file
 ([above](#git-hosts-unknown-keys)).
 
@@ -387,7 +450,8 @@ A module can be switched in several places. The first that applies wins:
 
 The Git policies, `git.hosts` and `git.rememberTokens`, bind every user and are not offered in
 *Settings*. The Git defaults are the other way round: a user's own value in *File › Settings…* › *Git
-storage* wins over the deployment's, and the deployment's over la-gram's.
+storage* wins over the deployment's, and the deployment's over la-gram's. The collaboration server is
+[`ws`](url-parameters.md#ws)'s in the address, else the deployment's, else la-gram's.
 
 !!! example "A deployment default, a user's choice and a link"
 

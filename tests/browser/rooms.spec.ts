@@ -16,7 +16,8 @@
  * The last cases, from "the room's menu" on, are of commands and of what a page shows of its room, and not of faults.
  * They prove that the toolbar, the dialogs, the clipboard and the address bar of a real page do what the commands
  * say, that a page asks before it closes or leaves a room that may lose its changes, and that a page tells its person
- * when a change of theirs was lost to a change that somebody else made at the same moment, and only then.
+ * when a change of theirs was lost to a change that somebody else made at the same moment, and only then. So does the
+ * case of a site that names a server for its rooms.
  *
  * Run with `npm run test:browser:build` (builds `dist/web` first).
  */
@@ -2344,6 +2345,108 @@ describe('a page on https:// whose browser does not let it connect to the server
       { share: true, room: 0 },
       { share: true, room: 0 },
     ]);
+  });
+});
+
+describe('a site that names a server for its rooms in la-gram.config.json', () => {
+  const PAGE_ABOUT_ROOMS = 'https://example.org/rooms';
+  const NOTICE = `Rooms here are for trying la-gram. ${PAGE_ABOUT_ROOMS} says who keeps them.`;
+  let server: RoomServer | undefined;
+  /** What *Share this model* says to Ana above the field, and what Enter does on the link in it. */
+  const sharing = { text: [] as string[], opened: '', stillAsks: false };
+  /** The id of Ana's room, her address once the room is there, and the address that she passes on. */
+  const room = { id: '', address: '', invitation: '' };
+  /** What "Room details…" shows in Ben's page. */
+  const details = { rows: [] as string[], text: [] as string[] };
+  /** The element that Ben makes in the room, and the elements that Ana's page has then. */
+  const actors = { made: '', seen: [] as string[] };
+  /** What *Share this model* says to somebody whose address names another server than the site's. */
+  let elsewhere: string[] = [];
+
+  /** Opens la-gram on the site, with the site's settings file and no setting made in the browser. */
+  async function openOnSite(query: string): Promise<Page> {
+    const session = await openSession();
+    sessions.push(session);
+    const rooms = { server: `ws://127.0.0.1:${server!.port}`, notice: [NOTICE] };
+    await session.context.route('**/la-gram.config.json', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ rooms }) }));
+    await session.context.route(`${PAGE_ABOUT_ROOMS}**`, (route) => route.fulfill({ contentType: 'text/plain', body: 'About the rooms' }));
+    await session.page.goto(`${web.baseUrl}/index.html?assets=offline&${query}`, { waitUntil: 'load' });
+    await waitForAppReady(session.page);
+    return session.page;
+  }
+
+  /** Opens "Room details…" in the page, and returns the open dialog. */
+  async function openDetails(page: Page): Promise<Locator> {
+    await chooseInRoomMenu(page, 'room-details');
+    const dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    return dialog;
+  }
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const ana = await openOnSite('user=Ana');
+    await ana.locator(SHARE).click();
+    const field = ana.locator('.la-dialog input.la-input');
+    await field.waitFor({ state: 'visible' });
+    sharing.text = await ana.locator('.la-dialog-body p').allInnerTexts();
+    // Ana goes from the field back to the link, and reads the page before she decides.
+    const opened = ana.context().waitForEvent('page');
+    await ana.keyboard.press('Shift+Tab');
+    await ana.keyboard.press('Enter');
+    const about = await opened;
+    await about.waitForLoadState();
+    sharing.opened = about.url();
+    await about.close();
+    sharing.stillAsks = (await field.isVisible()) && (await roomOf(ana)) === undefined;
+
+    await answerPrompt(ana, 'Web shop');
+    await until(async () => (room.id = (await roomOf(ana)) ?? '') !== '', 'Ana’s room', 30_000);
+    room.address = ana.url();
+    const shown = await openDetails(ana);
+    room.invitation = (await shown.innerText()).split('\n').find((line) => line.trim().startsWith(web.baseUrl))?.trim() ?? '';
+    await shown.locator('.la-button.primary').click();
+
+    const ben = await openOnSite(`${new URL(room.invitation).searchParams}&user=Ben`);
+    await until(() => exchanged(ben, server!, room.id), 'Ben to be in Ana’s room', 30_000);
+    const seenByBen = await openDetails(ben);
+    details.rows = await seenByBen.locator('.la-details-rows td').allInnerTexts();
+    details.text = await seenByBen.locator('.la-details-text').allInnerTexts();
+    await seenByBen.locator('.la-button.primary').click();
+    actors.made = await dropActor(ben, 300, 200);
+    await until(async () => (actors.seen = (await model(ana)).actors).length > 0, 'Ben’s element to reach Ana’s page');
+
+    const other = await openOnSite(`ws=ws://localhost:${server.port}`);
+    await other.locator(SHARE).click();
+    await other.locator('.la-dialog input.la-input').waitFor({ state: 'visible' });
+    elsewhere = await other.locator('.la-dialog-body p').allInnerTexts();
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('tells the person about the server before the model is shared, and Enter on the link there opens the page', () => {
+    expect(sharing).toEqual({ text: [NOTICE], opened: PAGE_ABOUT_ROOMS, stillAsks: true });
+  });
+
+  it('creates the room on that server, and leaves the server out of the addresses', () => {
+    expect(new URL(room.address).search).toBe(`?assets=offline&user=Ana&room=${room.id}`);
+    expect(room.invitation).toBe(`${web.baseUrl}/index.html?room=${room.id}`);
+  });
+
+  it('lets a person who opens that address on the site into the room', () => {
+    expect(actors.seen).toEqual([actors.made]);
+  });
+
+  it('tells everybody in the room about the server in “Room details…”', () => {
+    expect(details.rows.slice(0, 4)).toEqual(['Room', 'Web shop', 'Server', `ws://127.0.0.1:${server!.port}`]);
+    expect(details.text.slice(0, 2)).toEqual([NOTICE, 'The others see you as Ben.']);
+  });
+
+  it('names the server of the page’s address before the model is shared, when that is another one', () => {
+    expect(elsewhere).toEqual([`The model goes to the server at localhost:${server!.port}, which the address of this page names.`]);
   });
 });
 

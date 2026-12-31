@@ -13,7 +13,7 @@
  * | `assets`     | `bundled-first` (default), `remote-first` or `offline`         |
  * | `model`      | URL of a model file to open at startup                         |
  * | `room`       | Collaboration room to join (see `collab/`)                     |
- * | `ws`         | Collaboration server, `ws://localhost:1234` by default         |
+ * | `ws`         | Collaboration server; by default the deployment's, else `ws://localhost:1234` |
  * | `user`       | Display name shown to collaborators                            |
  * | `rdf`        | `1` to start with the RDF panel open (hidden by default)       |
  * | `base`       | Base new models' namespaces are minted under, `https://example.org/` by default |
@@ -80,16 +80,18 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  // The deployment can name the server of the rooms (Req 19.9), so a room is joined only once its configuration is read.
+  const { config, failed, problems } = await deployment;
   const room = params.get('room');
   const collaboration = startCollaboration(app, ui, {
     ...(room ? { room } : {}),
     ...(params.get('ws') ? { serverUrl: params.get('ws') as string } : {}),
     ...(params.get('user') ? { userName: params.get('user') as string } : {}),
+    ...(config.rooms ? { deployment: config.rooms } : {}),
   });
 
   // The configuration's problems are said; one that failed its check fails
   // closed: the modules it governs do not start (Req 19.4).
-  const { config, failed, problems } = await deployment;
   // What the Metamodels menu offers by default: the deployment's list, where it gives one (Req 19.8).
   if (config.metamodels) ui.setOfferedMetamodels(config.metamodels.offered);
   for (const problem of problems) {

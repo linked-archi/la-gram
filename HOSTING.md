@@ -295,15 +295,24 @@ duplicate when it is listed.
 ### Collaboration behind TLS
 
 A page served over HTTPS may connect only to `wss:` servers, and the policy above allows only `wss:`.
-The collaboration server speaks plain `ws:`, so run it behind a proxy that terminates TLS, and give its
-address with [`?ws=`](https://app.linked.archi/la-gram/docs/reference/url-parameters/#ws):
+The collaboration server speaks plain `ws:`, so run it behind a proxy that terminates TLS, and name it in the
+deployment configuration file, `la-gram.config.json`
+([`rooms`](https://app.linked.archi/la-gram/docs/reference/configuration/#rooms)):
+
+```json
+{ "rooms": { "server": "wss://collab.example.org" } }
+```
+
+*Share* then creates rooms on that server, and the address of a room is the site's with `room` alone. Without the file,
+or for another server, the address has to name the server with
+[`?ws=`](https://app.linked.archi/la-gram/docs/reference/url-parameters/#ws):
 
 ```text
 https://app.linked.archi/la-gram/?room=xddvyl5yt4vonrilnxg7mtj6du&ws=wss://collab.example.org
 ```
 
-Without `ws` in the address, *Share* tries the default server, `ws://localhost:1234`, and a dialog says that the browser
-does not let the page connect to it.
+If neither names a server, *Share* tries `ws://localhost:1234`, and a dialog says that the browser does not let the page
+connect to it.
 
 The proxy's part is in [Collaboration server](#tls-in-front-of-it).
 
@@ -364,7 +373,9 @@ From a checkout of la-gram, after `npm ci`, `npm run collab` runs the same progr
 there is nothing to build first. It keeps its rooms in `data/rooms/` of the checkout. In the examples below,
 `npm run collab --` does the same as `npx @linked.archi/rooms-server`.
 
-Then share a model from the app, with the server's address in [`ws`](https://app.linked.archi/la-gram/docs/reference/url-parameters/#ws):
+Then share a model from the app, with the server's address in
+[`ws`](https://app.linked.archi/la-gram/docs/reference/url-parameters/#ws). A site of your own can name the server
+[in its configuration file](#collaboration-behind-tls) instead:
 
 ```text
 https://app.linked.archi/la-gram/?model=docs/examples/shop.ttl&ws=wss://collab.example.org&user=Jane%20Doe
@@ -585,7 +596,7 @@ got it in a new generation:
 Marcus's window had been in the room, with an edit the server never saw. It left the room with its model, and
 said so: *Left the room — The room was replaced on the server, and your latest changes could not go into it.*
 The dialog offers to save the model, to share it as a new room, or to join the room again without the edit
-([Collaboration](https://app.linked.archi/la-gram/docs/guide/collaboration/#replaced)).
+([Collaboration](https://app.linked.archi/la-gram/docs/guide/collaboration/#left-the-room)).
 
 ### When a save fails
 
@@ -954,7 +965,8 @@ server {
 }
 ```
 
-Users then join with `?ws=wss://<collab-host>`. `proxy_read_timeout` keeps quiet connections open; the
+Users then join with `?ws=wss://<collab-host>`, or without `ws` on a site whose configuration file names the server
+([Collaboration behind TLS](#collaboration-behind-tls)). `proxy_read_timeout` keeps quiet connections open; the
 default of 60 seconds would close an idle room's connection, which the app then reopens.
 
 This snippet, with plain HTTP for the test, passed `nginx -t` with nginx 1.24, and through it the server

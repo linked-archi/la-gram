@@ -19,7 +19,7 @@ import { ObservableRdfStore, quadKey, type StoreChange } from '@linked.archi/ker
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
-import { INTENTS, PROTOCOL, REFUSALS, ROOM_ID, newRoomId, type RoomIntent, type SaveFailure } from '../../protocol.js';
+import { INTENTS, MESSAGES, PROTOCOL, REFUSALS, ROOM_ID, newRoomId, type RoomIntent, type SaveFailure } from '../../protocol.js';
 import { nodeFiles, type RoomFiles } from '../../server/files.js';
 import { startRoomServer, type RoomServer } from '../../server/server.js';
 import {
@@ -34,6 +34,7 @@ import {
   type RoomStatus,
 } from '../room-connection.js';
 import { startProxy, type TestProxy } from './proxy.js';
+import { startRefusingServer, type RefusingServer } from './refusing-server.js';
 import { sayCollision } from './relay.js';
 
 const MODEL = 'urn:la-gram:model/test';
@@ -44,6 +45,7 @@ const folders: string[] = [];
 const joined: RoomConnection[] = [];
 const releases: Array<() => void> = [];
 const proxies: TestProxy[] = [];
+const refusing: RefusingServer[] = [];
 let bare: Server | undefined;
 
 /** Waits until `check` passes, for up to 20 seconds. A change that crosses the socket arrives a little later. */
@@ -56,6 +58,7 @@ afterEach(async () => {
   // A server stops only once its rooms are saved, so a save that a failed test still holds back has to go on first.
   for (const release of releases.splice(0)) release();
   for (const server of servers.splice(0)) await server.stop();
+  for (const server of refusing.splice(0)) await server.stop();
   await bare?.destroy();
   bare = undefined;
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
@@ -139,6 +142,13 @@ async function proxyTo(port: number): Promise<TestProxy> {
   const proxy = await startProxy(port);
   proxies.push(proxy);
   return proxy;
+}
+
+/** Starts a server that refuses every client with `refusal`, which the test's end stops (`refusing-server.ts`). */
+async function refuseWith(refusal: Record<string, unknown>): Promise<RefusingServer> {
+  const server = await startRefusingServer(refusal);
+  refusing.push(server);
+  return server;
 }
 
 /** Returns the triples of a room's last saved revision, sorted, as the server serves them. */
@@ -854,6 +864,117 @@ describe('a client that the server refuses', () => {
     expect(ben.refusals[0]!.protocols).toBeUndefined();
     expect(ben.synced).toEqual([]);
     expect(ben.keys()).toEqual(kept);
+  });
+
+  it('passes on the words of a server that refuses it for a reason that it does not know', async () => {
+    const message = 'This server has 1,000 rooms already.';
+    const { url } = await refuseWith({ code: 'too-many-rooms', message });
+    const ana = client();
+    ana.open(url, newRoomId(), INTENTS.create, 'Ana');
+    // The whole model is unsaved, because the room was never created.
+    await eventually(() => expect(ana.refusals).toEqual([{ code: REFUSALS.unknown, message, unsaved: true }]));
+  });
+
+  it('tells the server the number of triples of the model to share before it sends the model, and nothing of that kind to join', async () => {
+    const { url, tokens } = await refuseWith({ code: REFUSALS.tooLarge, message: 'This server takes 2 triples at most.' });
+    const ana = client();
+    ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
+    ana.open(url, newRoomId(), INTENTS.create, 'Ana');
+    await eventually(() => expect(ana.refusals).toHaveLength(1));
+    expect(ana.refusals[0]).toMatchObject({ code: REFUSALS.tooLarge, message: 'This server takes 2 triples at most.' });
+    expect(tokens).toEqual([{ protocol: PROTOCOL, intent: INTENTS.create, name: 'Shop', triples: ana.keys().length }]);
+
+    const ben = client();
+    ben.elements.createElement(TYPE, MODEL, { label: 'Kept' });
+    ben.open(url, newRoomId(), INTENTS.join, 'Ben');
+    await eventually(() => expect(ben.refusals).toHaveLength(1));
+    expect(tokens[1]).toEqual({ protocol: PROTOCOL, intent: INTENTS.join });
+  });
+
+  it('says whether it holds changes that the server has not saved, also when the room is gone', async () => {
+    const { server, dataDir, ana, room } = await sharedByAna();
+    const ben = client();
+    ben.open(`ws://127.0.0.1:${server.port}`, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+    await stop(server);
+    ana.elements.createElement(TYPE, MODEL, { label: 'Made while the server was stopped' });
+    await rm(path.join(dataDir, room), { recursive: true });
+    await serve({ dataDir, port: server.port });
+    await eventually(() => expect([ana.refusals, ben.refusals].map((all) => all.length)).toEqual([1, 1]));
+    expect(ana.refusals[0]).toMatchObject({ code: REFUSALS.roomMissing, unsaved: true });
+    expect(ben.refusals[0]).toMatchObject({ code: REFUSALS.roomMissing });
+    expect(ben.refusals[0]!.unsaved).toBeUndefined();
+  });
+});
+
+describe('a client of a server that closes the connection because of a message that is too large', () => {
+  /** Longer than the provider waits before it connects again. */
+  const RETRY_MS = 2_000;
+  const LIMIT = 10_000;
+  const LONG = 'A long text.'.repeat(2_000);
+
+  it('leaves the room that it was creating, and does not send the model again', async () => {
+    const { server, http } = await serve();
+    const proxy = await proxyTo(server.port);
+    proxy.limit(LIMIT);
+    const ana = client();
+    ana.elements.createElement(TYPE, MODEL, { label: LONG });
+    const model = ana.keys();
+    const room = newRoomId();
+    ana.open(proxy.url, room, INTENTS.create, 'Ana');
+    const refusal = { code: REFUSALS.tooLarge, message: 'The model is larger than the server takes.', unsaved: true };
+    await eventually(() => expect(ana.refusals).toEqual([refusal]));
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    expect(proxy.connections()).toBe(1);
+    expect(ana.refusals).toEqual([refusal]);
+    expect(ana.keys()).toEqual(model);
+    expect((await fetch(`${http}/rooms/${room}.nt`)).status).toBe(404);
+  });
+
+  it('leaves its room after a change, does not send the change again, and keeps it in the store', async () => {
+    const { server, http, ana, room } = await sharedByAna();
+    const before = await savedTriples(http, room);
+    const proxy = await proxyTo(server.port);
+    const ben = client();
+    ben.open(proxy.url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+    proxy.limit(LIMIT);
+    ben.elements.createElement(TYPE, MODEL, { label: LONG });
+    const kept = ben.keys();
+    const refusal = { code: REFUSALS.tooLarge, message: 'The change is larger than the server takes.', unsaved: true };
+    await eventually(() => expect(ben.refusals).toEqual([refusal]));
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    expect(proxy.connections()).toBe(1);
+    expect(ben.refusals).toEqual([refusal]);
+    expect(ben.keys()).toEqual(kept);
+    expect(ben.keys().some((key) => key.includes(LONG))).toBe(true);
+    // The room and the others in it go on as before.
+    expect(ana.keys()).toEqual(before);
+    expect(ana.refusals).toEqual([]);
+  });
+});
+
+describe('a client of a server that cannot save the room', () => {
+  it('passes on since when and why, with the server’s words if it has any', async () => {
+    const since = '2026-12-31T12:00:00.000Z';
+    const inWords = { since, code: REFUSALS.tooLarge, message: 'The room has 20,480 triples, and this server takes 20,000 at most.' };
+    bare = new Server({
+      port: 0,
+      address: '127.0.0.1',
+      quiet: true,
+      stopOnSignals: false,
+      async connected({ connection, documentName }) {
+        const send = (message: object) => connection.sendStateless(JSON.stringify(message));
+        send({ type: MESSAGES.room, id: documentName, name: 'Shop', revision: 1, stateVector: {}, saveFailed: inWords });
+        send({ type: MESSAGES.saveFailed, ...inWords });
+        send({ type: MESSAGES.saveFailed, since, code: 'ENOSPC' });
+      },
+    });
+    await bare.listen();
+    const ben = client();
+    ben.open(`ws://127.0.0.1:${bare.address.port}`, newRoomId(), INTENTS.join, 'Ben');
+    await eventually(() => expect(ben.failures).toEqual([inWords, { since, code: 'ENOSPC' }]));
+    expect(ben.rooms.map((room) => room.saveFailed)).toEqual([inWords]);
   });
 });
 

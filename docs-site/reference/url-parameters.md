@@ -15,7 +15,7 @@ The desktop app always loads its own page with no address of yours, so none of t
 | [`assets`](#assets) | `bundled-first`, `remote-first`, `offline` | **`bundled-first`** |
 | [`model`](#model) | the address of a model file | **none**: an empty model |
 | [`room`](#room) | a room's id | **none**: no collaboration |
-| [`ws`](#ws) | a WebSocket address | **`ws://localhost:1234`** |
+| [`ws`](#ws) | a WebSocket address | **the site's collaboration server**, else `ws://localhost:1234` |
 | [`user`](#user) | a display name | **the name la-gram has for you**, else `Guest NNN` |
 | [`rdf`](#rdf) | `1` | **closed** |
 | [`base`](#base) | an `https:` or `http:` IRI | **`https://example.org/`** |
@@ -133,8 +133,8 @@ toolbar, creates a room with a new id, and puts the parameter into the address f
   address from an earlier version of la-gram, which named a room by its name, as `?room=acme-review`, is
   one of these. The room has a new id, which whoever runs the server can give you
   ([Rooms of an earlier version](../guide/collaboration.md#earlier-versions)).
-- **The server** is the one [`ws`](#ws) names, `ws://localhost:1234` by default. Your name is
-  [`user`](#user)'s.
+- **The server** is the one that [`ws`](#ws) names. Without `ws`, it is the site's
+  ([Which server](../guide/collaboration.md#server)). Your name is [`user`](#user)'s.
 - What collaboration does is in [Collaboration](../guide/collaboration.md). How to run a server is in
   [Collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server).
 
@@ -142,24 +142,28 @@ toolbar, creates a room with a new id, and puts the parameter into the address f
 https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy
 ```
 
-The link opens the room `f6r2regwm7tmvgseslxbcqkivy` on `ws://localhost:1234`, with the model that is in it.
+The link opens the room `f6r2regwm7tmvgseslxbcqkivy` on the site's server, with the model that is in it.
 
 ## `ws` {#ws}
 
 The collaboration server's WebSocket address, used when a room is joined, by [`room`](#room) or by
 *Share*.
 
-- **Default:** `ws://localhost:1234`, the address of a
+- **Default:** the server that the site names in its [configuration file](configuration.md#rooms). If it names none,
+  the default is `ws://localhost:1234`, the address of a
   [collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) that runs
   on your own computer with its default settings.
 - **On app.linked.archi** and any site served over HTTPS, use `wss://`. The site's
-  Content-Security-Policy allows `wss:` connections only, and browsers refuse `ws://` from an HTTPS page. On
-  app.linked.archi that includes the default, so *Share* works there only with a `ws` in the address. Without one, a
-  dialog says that the browser does not let the page connect
+  Content-Security-Policy allows `wss:` connections only, and browsers refuse `ws://` from an HTTPS page. That holds
+  for `ws://localhost:1234` too. So if such a site names no server, *Share* works there only with a `ws` in the
+  address. Without one, a dialog says that the browser does not let the page connect
   ([When a room cannot be joined](../guide/collaboration.md#cannot-join)).
   [Hosting the web app](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-behind-tls) says how to put the server behind TLS.
 - The desktop app may connect to `ws:` and `wss:` addresses, but it reads no URL parameters: it always
   uses the default.
+- **If `ws` names another server than the site's**, *Share this model* says which one before the model goes there:
+  *The model goes to the server at collab.example.org, which the address of this page names.* What the site says
+  about its own server does not show then.
 - **A value that does not start with `ws://` or `wss://`**, such as `localhost:1234`, is reported in a dialog
   when you join or share, and nothing connects
   ([When a room cannot be joined](../guide/collaboration.md#cannot-join)).

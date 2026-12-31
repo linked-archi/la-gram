@@ -1,5 +1,6 @@
 /**
- * A proxy between room clients and a collaboration server, for the tests of a connection that is cut, refused or slow.
+ * A proxy between room clients and a collaboration server, for the tests of a connection that is cut, refused or slow,
+ * and of a server that takes no large message.
  * It passes on the bytes of each TCP connection, so the clients and the server speak as they do without it.
  */
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
@@ -32,6 +33,13 @@ export interface TestProxy {
    */
   hold(): void;
   release(): void;
+  /**
+   * Closes the connection of a client that sends more than `bytes` at once from now on, with the code by which a server
+   * says that a message is too large for it (1009). The server does not get the message. `undefined` ends the limit.
+   */
+  limit(bytes: number | undefined): void;
+  /** Returns how many connections the clients have opened so far. */
+  connections(): number;
   /** Ends every connection and stops the proxy. */
   close(): void;
 }
@@ -44,7 +52,9 @@ export async function startProxy(port: number): Promise<TestProxy> {
   /** The server's sides of the connections that `cut` has ended for the clients. */
   const unnoticed = new Set<Socket>();
   let heard = '';
+  let connections = 0;
   let blocked = false;
+  let most: number | undefined;
   /** What the clients have sent since `hold`, oldest first. `undefined` while the proxy holds nothing back. */
   let held: Array<() => void> | undefined;
   const cut = (): void => {
@@ -55,6 +65,7 @@ export async function startProxy(port: number): Promise<TestProxy> {
     clients.clear();
   };
   const proxy = createServer((client) => {
+    connections++;
     if (blocked) {
       client.destroy();
       return;
@@ -67,6 +78,13 @@ export async function startProxy(port: number): Promise<TestProxy> {
     }
     clients.set(client, server);
     client.on('data', (data) => {
+      if (most !== undefined && data.length > most) {
+        // A WebSocket frame that closes the connection: its kind, its length, and the code 1009 in two bytes.
+        client.end(Buffer.from([0x88, 2, 1009 >> 8, 1009 & 0xff]));
+        clients.delete(client);
+        server.destroy();
+        return;
+      }
       if (held) held.push(() => server.write(data));
       else server.write(data);
     });
@@ -100,6 +118,10 @@ export async function startProxy(port: number): Promise<TestProxy> {
       held = undefined;
       for (const send of waiting) send();
     },
+    limit: (bytes) => {
+      most = bytes;
+    },
+    connections: () => connections,
     close: () => {
       for (const socket of sockets) socket.destroy();
       proxy.close();

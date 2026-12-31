@@ -204,13 +204,19 @@ export interface RoomToken {
   intent: RoomIntent;
   /** The name of the room to create. Sent with the intent `create` only. */
   name?: string;
+  /**
+   * Number of triples in the model of the room to create. Sent with the intent `create` only, before the model itself,
+   * so that a server can refuse a model that is too large for it (key design decision 185).
+   */
+  triples?: number;
   /** The generation that the client's document belongs to. Left out when the client has not been in the room yet. */
   generation?: string;
 }
 
 /**
  * Codes of the reasons for which a client is refused (key design decision 137). A server refuses a client with one of
- * them, except for `serverBlocked`, which comes from the browser.
+ * them, except for `serverBlocked`, which comes from the browser, and `unknown`, which the client puts in the place of
+ * a code that it does not know.
  */
 export const REFUSALS = {
   /** The server does not speak the client's protocol. The refusal lists the protocols that the server speaks. */
@@ -225,8 +231,16 @@ export const REFUSALS = {
   generation: 'generation',
   /** The server cannot read the room's files. Whoever runs the server has to look at them. */
   roomUnavailable: 'room-unavailable',
+  /**
+   * The model, or a change to it, is larger than the server takes. A server can see that in the token's `triples`.
+   * Otherwise it closes the connection when a message is too large, and the client makes this refusal itself (key
+   * design decision 185).
+   */
+  tooLarge: 'too-large',
   /** The browser does not let the page connect to the server, which never hears of the client. */
   serverBlocked: 'server-blocked',
+  /** The server has a reason that this client does not know. The refusal's message says what it is. */
+  unknown: 'unknown',
 } as const;
 
 /** One of `REFUSALS`. */
@@ -235,7 +249,10 @@ export type RefusalCode = (typeof REFUSALS)[keyof typeof REFUSALS];
 /** A refusal, which the server sends as JSON as the reason for refusing the client's token. */
 export interface Refusal {
   code: RefusalCode;
-  /** What happened, in English, for whoever reads a log. */
+  /**
+   * What happened, in English. It is for whoever reads a log, and for the person whose client does not know the code,
+   * so it is written in whole sentences.
+   */
   message: string;
   /** With `protocol`: the protocols that the server speaks. */
   protocols?: number[];
@@ -264,6 +281,11 @@ export interface SaveFailure {
   since: string;
   /** The error's code, such as `ENOSPC`, or `error` for an error without a code. */
   code: string;
+  /**
+   * Why the room is not saved and what the people in it can do about that, in whole English sentences (Req 7.6). Left
+   * out when only the person who runs the server can do something.
+   */
+  message?: string;
 }
 
 /** The `room` message. */

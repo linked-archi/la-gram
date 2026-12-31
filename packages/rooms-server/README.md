@@ -32,9 +32,9 @@ folder, it has the same rooms.
 
 Which la-gram can use a server on your own computer depends on where that la-gram comes from:
 
-- **The desktop app** always uses the server at `ws://localhost:1234`. Choose *Share* in its toolbar.
+- **The desktop app** uses the server at `ws://localhost:1234`. Choose *Share* in its toolbar.
 - **A la-gram on an `http:` page**, such as one that you serve on your own computer, uses `ws://localhost:1234` too,
-  unless its address names another server in `ws`.
+  unless its address or its site names another server ([The address](#the-address)).
 - **A la-gram on an `https:` page**, such as app.linked.archi, connects to `wss:` addresses only. The server needs a
   [proxy with TLS](#the-proxy) for it.
 
@@ -112,6 +112,21 @@ https://app.linked.archi/la-gram/?ws=wss://collab.example.org
 
 *Share* then makes a room on that server. The room's menu, under its name in the toolbar, has *Copy address*, which
 gives the address for the others.
+
+If you host la-gram yourself, name the server in the file `la-gram.config.json` beside la-gram's page. Then nobody
+needs `ws` in an address:
+
+```json
+{
+  "rooms": {
+    "server": "wss://collab.example.org",
+    "notice": ["Everybody in Acme's network can read and change every room."]
+  }
+}
+```
+
+People read the `notice` before they share a model, and in *Room details…*. The
+[configuration reference](https://app.linked.archi/la-gram/docs/reference/configuration/#rooms) has the details.
 
 ## Commands
 
@@ -233,6 +248,7 @@ a new la-gram comes out, everybody can always join.
 | The rooms are gone after you replaced the container | the old container had no volume at `/data` | start it with `--volume rooms:/data` |
 | la-gram says *The collaboration server at … is older than this la-gram, or is not la-gram's.* | they speak different protocols | update the server |
 | la-gram says *The collaboration server at … is newer than this la-gram.* | they speak different protocols | reload la-gram's page, or update la-gram |
+| la-gram says *The server at … has no room with the id ….* | the room is on another server, or its folder is no longer in `DATA_DIR` | compare the address in the message with your server's, and look for a folder with the room's id |
 | la-gram shows the room as connected, but the others do not get what one person changes | that person has la-gram 0.6.0 or earlier. The server refuses it, and that version does not say so | reload la-gram's page, or update the desktop app. *About la-gram* shows the version |
 
 [Hosting la-gram](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) describes a

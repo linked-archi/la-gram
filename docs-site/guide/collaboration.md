@@ -7,8 +7,7 @@ description: How several people edit one la-gram model at the same time in a roo
 Several people can edit one model at the same time, in a room: every change to the model's triples
 reaches everyone in it at once (Yjs, over a Hocuspocus server). Each sees the others, what they have
 open, and what they have selected. A room has a name, which people see, and an id, which its address
-carries. A room needs a collaboration server, `ws://localhost:1234` unless `?ws=` says otherwise;
-[Collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) says how to run one.
+carries. A room is on a collaboration server ([Which server](#server)).
 Another program, such as a script that imports an inventory, can take part in a room too, with
 [`@linked.archi/rooms-client`](https://github.com/linked-archi/la-gram/tree/main/packages/rooms-client).
 
@@ -19,6 +18,27 @@ Another program, such as a script that imports an inventory, can take part in a 
     their models to anyone. Run it on a network you trust, behind TLS (`wss://`), and do not share models
     there that others may not read.
 
+## Which server {#server}
+
+Everybody in a room is connected to the server that the room is on. la-gram uses the first of these:
+
+1. the server that the page's address names with [`ws`](../reference/url-parameters.md#ws);
+2. the server that the site names for all its visitors, in its
+   [configuration file](../reference/configuration.md#rooms);
+3. `ws://localhost:1234`, a server on your own computer.
+
+Without `ws` in the address, you get the second or the third. This page calls it **the site's server**. In a
+room, [*Room details…*](#room-menu) shows which server the room is on. The desktop app reads no address, so it
+always uses `ws://localhost:1234`, unless it was built with a configuration file that names another server.
+
+[Collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) says how
+to run a server.
+
+!!! warning "A link can name another server"
+
+    If somebody sent you a link with `ws` in it, *Share* puts your model on the server that the link names. *Share
+    this model* shows you that server first. Choose *Cancel* there if you do not know it.
+
 ## Share {#share}
 
 *Share*, at the right of the toolbar, puts the model you have open into a new room. It asks for the room's
@@ -26,9 +46,15 @@ name, in *Share this model*, with the model's name in *Room name* to start with.
 characters will do, and two rooms may have the same name: each new room gets an id of its own, 26 random
 letters and digits.
 
+A site that names a server can say something about it, such as who can read a room and how long the server keeps
+it. *Share this model* shows that above *Room name*. If `ws` in the page's address names another server, it shows
+which one instead: *The model goes to the server at collab.example.org, which the address of this page names.* The
+model goes to the server only when you choose *OK*.
+
 1. Open the model to share, and click *Share* in the toolbar.
-2. Keep the name that *Room name* offers, or type another, such as "Acme shop review", and choose *OK*.
-3. Once the server has saved the room, its id is in the page's address, as `room=f6r2regwm7tmvgseslxbcqkivy`.
+2. Read what *Share this model* says about the server, if it says anything.
+3. Keep the name that *Room name* offers, or type another, such as "Acme shop review", and choose *OK*.
+4. Once the server has saved the room, its id is in the page's address, as `room=f6r2regwm7tmvgseslxbcqkivy`.
    Click the room's name in the toolbar, choose *Copy address*, and pass the address on to the others
    ([The room's menu](#room-menu)).
 
@@ -56,14 +82,20 @@ In a room, click the room's name at the right of the toolbar:
 
 | Entry | Does |
 |---|---|
-| *Room details…* | shows the room's name, the server, the status, [the name the others see for you](#your-name) and the room's address, with a *Copy address* button |
+| *Room details…* | shows the room's name, the server, the status, what the site says about its server, [the name the others see for you](#your-name) and the room's address, with a *Copy address* button |
 | *Copy address* | puts the room's address on the clipboard, and says *The room's address is copied. Whoever opens it joins the room.* |
 | *Leave the room* | takes your window out of the room, and leaves you the model as a copy of your own ([Leaving](#leaving)) |
 
-The address names the room and the server, and leaves your name out:
-`https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org`. Until the server
-has saved a new room, the address leads nowhere. *Copy address* is greyed out until then, and *Room details*
-says *The room is being created. Its address is shown here once the server has saved it.*
+The address names the room, and leaves your name out. It names the server too if that is not
+[the site's server](#server):
+
+| The room is on | *Copy address* gives |
+|---|---|
+| the site's server | `https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy` |
+| another server, such as `wss://collab.example.org` | `https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org` |
+
+Until the server has saved a new room, the address leads nowhere. *Copy address* is greyed out until then, and
+*Room details* says *The room is being created. Its address is shown here once the server has saved it.*
 
 1. Click the room's name, and choose *Copy address*.
 2. Paste the address into a message to the people who are to join.
@@ -75,7 +107,7 @@ address. It is: http://la-gram.example.org/?room=f6r2regwm7tmvgseslxbcqkivy*.
 ## Joining a room {#joining-a-room}
 
 A room is joined by its address. The address someone passes on opens la-gram in the room: in it, `room` is the
-room's id and `ws` the server.
+room's id and `ws` the server. If the address has no `ws`, the room is on [the site's server](#server).
 
 ```text
 https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org
@@ -146,34 +178,39 @@ la-gram says why in a dialog, and the indicator goes back to *Share*:
 
 | Dialog | Says | What to do |
 |---|---|---|
-| *Cannot join the room* | *The server at … has no room with the id …* | check the address; its `ws` must name the server that the room is on. An address from an earlier version of la-gram no longer opens the room ([below](#earlier-versions)) |
+| *Cannot join the room* | *The server at … has no room with the id …. The room may have been deleted.* | check the address that you were given. If the room is on another server, `ws` in the address has to name that server. An address from an earlier version of la-gram no longer opens the room ([below](#earlier-versions)) |
 | *Cannot join the room* | *"acme-review" is not a room's id. A room's id has 16 to 64 lowercase letters, digits and hyphens.* | check the address. An address that names a room by its name, as `?room=acme-review`, is from an earlier version of la-gram ([below](#earlier-versions)) |
 | *Cannot join the room* | *The server at … cannot read the room's files.* | whoever runs the server finds the reason in its log |
 | *Cannot join the room*, or *Cannot share the model* | *"localhost:1234" is not the address of a collaboration server. The address has to start with ws:// or wss://, as in wss://collab.example.org.* | correct [`ws`](../reference/url-parameters.md#ws) in the address of the page, here to `ws=ws://localhost:1234` |
-| *Cannot join the room*, or *Cannot share the model* | *The browser does not let this page connect to the collaboration server at ws://localhost:1234.* | a page on `https://`, such as app.linked.archi, needs a server whose address starts with `wss://`. Name it with [`ws`](../reference/url-parameters.md#ws) in the address of the page, as in `ws=wss://collab.example.org` |
+| *Cannot join the room*, or *Cannot share the model* | *The browser does not let this page connect to the collaboration server at ws://localhost:1234.* | a page on `https://`, such as app.linked.archi, needs a server whose address starts with `wss://`. Name it with [`ws`](../reference/url-parameters.md#ws) in the address of the page, as in `ws=wss://collab.example.org`. Whoever runs the site can name one for everybody ([`rooms`](../reference/configuration.md#rooms)) |
 | *Cannot join the room*, or *Cannot share the model* | *The browser does not let this page connect to wss://collab.example.org. The site's Content-Security-Policy does not allow it. …* | whoever runs the site that you opened la-gram on can allow the server ([Hosting the web app](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-behind-tls)) |
 | *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is older than this la-gram, or is not la-gram's.* | whoever runs the server updates it |
 | *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is newer than this la-gram.* | reload the page, or update la-gram |
+| *Cannot join the room*, or *Cannot share the model* | *The server at … gives this reason:* and then the reason | the reason is in the server's own words, for example that the model is larger than the server takes. If the words do not say what to do, ask whoever runs the server |
 | *Cannot share the model* | *A room with the id … exists already.* | choose *Share* again, which creates a room with another id |
-| *Left the room* | *The room was replaced on the server, and your latest changes could not go into it.* | choose how to go on: *Save a copy…*, *Create a new room* or *Join the room again* ([below](#replaced)) |
+| *Left the room* | why your window is no longer in the room that it was in | choose how to go on ([below](#left-the-room)) |
 | *Left the room* | *The room "…" does not say what its model is (it has no arch:Model), so la-gram cannot edit it.* | what the room holds is open in your window as a copy, completed as a file is when you open it. If the dialog also says that some of the room's lines are damaged, whoever runs the server can correct them |
 
-### A room that was replaced {#replaced}
+### Left the room {#left-the-room}
 
-A room is replaced when the server starts it afresh from its saved model, as it does when it has lost the
-room's history. la-gram tells you so only if your window had changes that the server never saved. Otherwise it
-joins the room again by itself, and says nothing.
+The server can refuse your window later too, when the window connects again after a time without a connection, or
+when it sends a change. The window then leaves the room, and keeps the model with everything that you changed. *Left
+the room* says why, and offers the ways on that can work:
 
-With such changes, the window leaves the room and keeps the model with them. *Left the room* says so, and
-offers the ways on: *The room was replaced on the server, and your latest changes could not go into it. They
-are still in this window, which is no longer in the room. You can save the model with them as a file, share it
-as a new room, or join the room again without them.*
+| *Left the room* says | What happened | It offers |
+|---|---|---|
+| *The room was replaced on the server, and your latest changes could not go into it.* | the server started the room afresh from its saved model, as it does when it has lost the room's history. la-gram tells you only if your window had changes that the server never saved. Otherwise it joins the room again by itself | *Save a copy…*, *Create a new room*, *Join the room again* |
+| *Your latest changes are too large for the server at …, so they could not go into the room.* | you changed more at once than the server takes, for example with a large import | *Save a copy…*, *Join the room again* |
+| *The server at … no longer has the room.* | the room was deleted on the server | *Save a copy…*, *Create a new room* |
+| *The collaboration server at … is newer than this la-gram.*, or *… is older than this la-gram, or is not la-gram's.* | the server got another version while your window was open | *Save a copy…* |
+| *The server at … gives this reason:* and then the reason | the server has another reason, and gives it in its own words | *Save a copy…*, *Create a new room*, *Join the room again* |
+| a sentence from [the table above](#cannot-join), such as *The server at … cannot read the room's files.* | the table above says it | *Save a copy…*, *Create a new room*, *Join the room again* |
 
 | Button | Does |
 |---|---|
-| **Save a copy…** (the default) | saves the model with your changes, as *File › Save* does, and shows *Left the room* again |
-| *Create a new room* | asks for the room's name, as [*Share*](#share) does, and puts the model with your changes into a new room. The first room stays as it is, for the others |
-| *Join the room again* | asks first, in *Join the room again*: *Joining replaces the model in this window with the room's. Your latest changes, which the room does not have, are lost unless you have saved a copy.* *Cancel* shows *Left the room* again |
+| **Save a copy…** (the default) | saves the model with your changes, as *File › Save* does. *Left the room* then comes back if it offers another way on |
+| *Create a new room* | asks for the room's name, as [*Share*](#share) does, and puts the model with your changes into a new room. The room that you were in stays as it is, for the others |
+| *Join the room again* | gives you the room's model in place of the one in the window. If the room does not have your latest changes, *Join the room again* asks first: *Joining replaces the model in this window with the room's. Your latest changes, which the room does not have, are lost unless you have saved a copy.* *Cancel* shows *Left the room* again |
 | *Close* | leaves the window outside the room, with the model as a copy of your own. The page's address still names the room, so reloading the page joins the room again |
 
 1. In *Left the room*, choose *Save a copy…*: la-gram saves the model, and shows *Left the room* again.
@@ -201,8 +238,9 @@ every one of them, and *Everything is saved on the server.* from then on.
 
 If the server cannot save, on a full disk say, the indicator turns red and says *not saved*. Its tooltip says
 since when and why: *Room "Acme online shop" — 1 other(s). The server has not saved the room since 9:46:34 PM
-(EACCES), and keeps trying.* *Room details…* says the same in *Status*. The server keeps the room in memory and
-tries again until it can, and the indicator turns green again then.
+(EACCES), and keeps trying.* *Room details…* says the same in *Status*. If the people in the room can do something
+about it, the server can say so in its own words, which follow *and gives this reason:*. The server keeps the room in
+memory and tries again until it can, and the indicator turns green again then.
 
 1. While the indicator says *not saved*, you can go on editing: your changes still reach the others.
 2. When *not saved* goes, the server has saved the room again, with every change made until then.
