@@ -538,15 +538,16 @@ first. The count on the tab is the number of relationships.
 ## Appears in views {#appears-in-views}
 
 *Appears in views* lists the views the concept is drawn in (*In no view.* when there are none). Clicking
-one opens it with the concept selected: its tab is brought forward, or it opens in a new tab
-([Open a view](models-and-views.md#open-a-view)). A middle-click opens it in a new tab behind the tab in use,
-which stays open and in use; the concept is not selected in the new tab.
+one opens it with the concept selected, in a catalog its row: its tab is brought forward, or it opens in a new
+tab ([Open a view](models-and-views.md#open-a-view)). A middle-click opens it in a new tab behind the tab in use,
+which stays open and in use. The concept is selected there when you first open that tab.
 
 1. Select "Customer", and open *Appears in views*.
 2. It lists "How the shop serves its customers" and "Who is who". Click "Who is who": the catalog opens in a
-   new tab.
+   new tab, with the row of "Customer" selected.
 3. Middle-click "How the shop serves its customers": a second tab of the diagram opens after the catalog's,
    which stays in use.
+4. Open the second tab: "Customer" is selected in the diagram.
 
 ## Change type {#change-type}
 

@@ -671,7 +671,7 @@ describe('PropertyPanel', () => {
       // Both lists' links take the middle-click.
       const views = flat(ctx._renderViews());
       const holders = flat((PropertyPanel.prototype as any)._renderReferencedFrom.call(ctx));
-      expect(views).toMatch(/@auxclick=.*_openBehind\(e, v\.iri\)/s);
+      expect(views).toMatch(/@auxclick=.*_openBehind\(e, v\.iri, this\.selectedIri\)/s);
       expect(holders).toMatch(/@auxclick=.*_openBehind\(e, view\.iri\)/s);
       const click = (button: number) => ({ button, preventDefault: vi.fn() });
       const middle = click(1);
@@ -679,6 +679,12 @@ describe('PropertyPanel', () => {
       expect(middle.preventDefault).toHaveBeenCalled();
       expect(ctx.dispatchEvent.mock.calls.map(([e]: [CustomEvent]) => [e.type, e.detail])).toEqual([
         ['panel-open-view', { viewIri: 'https://example.org/v1', behind: true }],
+      ]);
+      // Under *Appears in views*, with the concept to select there once the tab is opened.
+      ctx.dispatchEvent.mockClear();
+      ctx._openBehind(click(1), 'https://example.org/v1', 'https://example.org/shop');
+      expect(ctx.dispatchEvent.mock.calls.map(([e]: [CustomEvent]) => e.detail)).toEqual([
+        { viewIri: 'https://example.org/v1', iri: 'https://example.org/shop', behind: true },
       ]);
       // Another button than the middle one: nothing, the browser's own.
       const other = click(2);

@@ -3169,11 +3169,13 @@ export class PropertyPanel extends LitElement {
   /**
    * A view's link middle-clicked — *Appears in views*, *Referenced from* (Req 24.15, VT-DD-20): the view opened in a new
    * tab behind the tab in use, and not la-gram in another browser tab, as the link's `#` would.
+   *
+   * @param iri The concept to select in the view when its tab is first opened.
    */
-  private _openBehind(e: MouseEvent, viewIri: string): void {
+  private _openBehind(e: MouseEvent, viewIri: string, iri?: string): void {
     if (e.button !== 1) return;
     e.preventDefault();
-    this._emit('panel-open-view', { viewIri, behind: true });
+    this._emit('panel-open-view', { viewIri, ...(iri ? { iri } : {}), behind: true });
   }
 
   /** The views the concept is drawn in. */
@@ -3188,7 +3190,7 @@ export class PropertyPanel extends LitElement {
                 <a
                   href="#"
                   @click=${(e: Event) => { e.preventDefault(); this._emit('panel-open-view', { viewIri: v.iri, iri: this.selectedIri }); }}
-                  @auxclick=${(e: MouseEvent) => this._openBehind(e, v.iri)}
+                  @auxclick=${(e: MouseEvent) => this._openBehind(e, v.iri, this.selectedIri)}
                   >${v.label || v.iri}</a
                 >
               </li>`,

@@ -858,6 +858,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     stale: boolean;
     /** Its view being drawn under the loader: what showing it again waits for, rather than drawing it twice. */
     drawing: Promise<void> | undefined;
+    /**
+     * The concept to select in a tab opened behind the tab in use by a link under *Appears in views*. It is selected once,
+     * when the tab is first opened (Req 24.15). `undefined` for any other tab, and once the concept has been selected.
+     */
+    toSelect: string | undefined;
     dispose(): void;
   }
 
@@ -997,6 +1002,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       drawn: false,
       stale: false,
       drawing: undefined,
+      toSelect: undefined,
       dispose: () => {
         // The tab can close while a cell is being edited, for example because somebody else deletes the catalog.
         catalog.saveEdit();
@@ -2295,17 +2301,20 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     void revealAnywhere((e as CustomEvent<{ iri: string }>).detail.iri);
   };
   /**
-   * *Appears in views* and *Referenced from* (Req 3.23): a view named, opened in its tab or a new one (Req 24.13), the
-   * concept revealed there; middle-clicked, in a new tab behind the tab in use (Req 24.15).
+   * Opens the view of a link under *Appears in views* or *Referenced from* (Req 3.23). A click opens it in its tab or in
+   * a new one (Req 24.13), and a middle-click in a new tab behind the tab in use (Req 24.15). The concept whose views
+   * *Appears in views* lists is selected in the view: at once after a click, and when the tab is first opened after a
+   * middle-click.
    */
   const onPanelOpenView = async (e: Event): Promise<void> => {
     const { viewIri, iri, behind: openedBehind } = (e as CustomEvent<{ viewIri: string; iri?: string; behind?: boolean }>).detail;
     if (openedBehind) {
-      openBehind(viewIri);
+      openBehind(viewIri, iri);
       return;
     }
     await openByName(viewIri);
-    if (iri) diagramCanvas.reveal(iri);
+    if (iri && pane.kind === 'catalog') selectConcept(iri);
+    else if (iri) diagramCanvas.reveal(iri);
   };
 
   /**
@@ -3951,6 +3960,19 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     p.drawn = true;
     p.stale = false;
     p.canvas.showKeptMarkers();
+    // The panels follow this selection when the tab is put in use, or at once if it already is.
+    const iri = kind === 'diagram' ? takeToSelect(p) : undefined;
+    if (iri) p.canvas.reveal(iri);
+  };
+
+  /**
+   * Returns the concept that a tab opened behind still has to select, and forgets it, so that it is selected there once.
+   * Returns `undefined` if there is none, or if the view no longer shows the concept.
+   */
+  const takeToSelect = (p: Pane): string | undefined => {
+    const { toSelect, viewIri } = p;
+    p.toSelect = undefined;
+    return toSelect && viewIri && viewManager.viewsContaining(toSelect).includes(viewIri) ? toSelect : undefined;
   };
 
   /** A pane drawn already brought up to date from the store (SV-7): its diagram synced, its catalog or matrix read again. */
@@ -4226,11 +4248,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * or on a view's link in the Properties tab: a new tab, whether or not the view has one, after the tab in use and after
    * the tabs opened behind from it since it was put in use, in the order they were opened, as a browser opens links.
    * Not put in use: the tab in use stays open and in use, and the new tab is drawn when it is first opened (VT-DD-12).
+   *
+   * @param iri A concept to select in the new tab when it is first opened.
    */
-  const openBehind = (viewIri: string): void => {
+  const openBehind = (viewIri: string, iri?: string): void => {
     if (!viewManager.getView?.(viewIri)) return;
     const last = behind?.from === pane && panes.includes(behind.last) && views.sameGroup(behind.last.id, pane.id) ? behind.last : pane;
     const next = addPane();
+    next.toSelect = iri;
     views.addPane(next.id, next.element, { title: '', from: last.id, side: 'tab', behind: true });
     behind = { from: pane, last: next };
     showInPane(next, viewIri);
@@ -6679,6 +6704,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     for (const p of [...panes]) {
       if (p === pane) continue;
       const moved = movedIri(p.viewIri);
+      p.toSelect = movedIri(p.toSelect);
       if (sameModel && moved && viewManager.getView?.(moved)) showInPane(p, moved);
       else closePane(p);
     }
@@ -6732,7 +6758,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       // Another pane put in use (SV-3): its view is drawn already. The panels follow it, and what is selected in it.
       followActiveView();
       const selected = activeKind === 'diagram' ? diagramCanvas.selectedIris() : [];
+      const row = activeKind === 'catalog' ? takeToSelect(pane) : undefined;
       if (selected.length > 0) onCanvasSelection({ type: 'selection-changed', detail: { iri: selected[0], iris: selected } });
+      else if (row) selectConcept(row);
       else selectTheView();
       rdfPanel.scheduleRefresh();
       scopeValidation();
