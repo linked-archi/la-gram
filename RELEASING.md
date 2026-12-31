@@ -74,8 +74,8 @@ env:
 
 ## Jobs
 
-The jobs every pull request runs. The `main` ruleset needs `test`, `web` and `docs` to pass before a pull
-request merges.
+The jobs every pull request runs. The `main` ruleset needs `test`, `web`, `docs` and `rooms` to pass before a
+pull request merges.
 
 **`version`** says what the run is. On la-gram's tag, the tag's version must be `package.json`'s; on
 la-gram-git's, `packages/la-gram-git/package.json`'s; on the room server's,
@@ -503,8 +503,8 @@ Once, on GitHub, in the repository's *Settings*, by a maintainer:
    `rooms-server-v*` only. With one maintainer, clear *Prevent self-review*. Make each of them before the first
    tag that needs it: GitHub makes an environment that a job names and that is missing, without a reviewer
    ([Managing environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)).
-3. **Rules › Rulesets:** `main`, pull requests with the status checks `test`, `web` and `docs`, and no
-   force-push or deletion; `release tags`, the tags `la-gram-v*`, `la-gram-git-v*` and `rooms-server-v*`, which
+3. **Rules › Rulesets:** `main`, pull requests with the status checks `test`, `web`, `docs` and `rooms`, and
+   no force-push or deletion; `release tags`, the tags `la-gram-v*`, `la-gram-git-v*` and `rooms-server-v*`, which
    only maintainers may create, move or delete. Not `la-gram-alpha`, which the `alpha` job deletes and makes.
 4. **Advanced Security:** secret scanning and push protection.
 
