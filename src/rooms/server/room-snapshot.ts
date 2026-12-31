@@ -8,7 +8,7 @@
  * `/rooms/<id>.trig` and `.ttl` with it. In Node: the metamodels come from the kernel's bundled assets, read from
  * disk, never from the network. A metamodel the bundle does not have is left out, and its terms are written in full.
  */
-import { DataFactory } from 'n3';
+import { Parser } from 'n3';
 import { OxigraphRdfStore, initOxigraph } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
 import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamodel-loader.js';
@@ -18,6 +18,8 @@ import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 const RDF_TYPE = `<${NAMESPACES.rdf}type>`;
 const MODEL = `<${NAMESPACES.arch}Model>`;
 const CONFORMS = `<${NAMESPACES.arch}modelConformsToMetamodel>`;
+/** Finds a blank node in an N-Triples line. It also finds a text such as `"see _:b0"`, which does no harm. */
+const BLANK_NODE = /(?:^|[\s(])_:/;
 /** An N-Triples line's subject, predicate and object, when the object is an IRI. */
 const IRI_TRIPLE = /^<([^>]*)>\s+(<[^>]*>)\s+<([^>]*)>\s*\.?\s*$/;
 
@@ -38,6 +40,36 @@ export function modelOfLines(lines: readonly string[]): { modelIri?: string; met
   return { ...(modelIri ? { modelIri } : {}), metamodels };
 }
 
+/** Triples as the kernel's store takes them. */
+type Triples = Parameters<OxigraphRdfStore['addQuads']>[0];
+
+/** Returns the lines as an N-Triples text, each with a `.` at its end. */
+function ntOf(lines: readonly string[]): string {
+  return lines.map((line) => (/\.\s*$/.test(line) ? line : `${line} .`)).join('\n');
+}
+
+/** Returns the triples of the lines, with the blank-node labels that the lines have. */
+function triplesOf(lines: readonly string[]): Triples {
+  return new Parser({ format: 'N-Triples', blankNodePrefix: '' }).parse(ntOf(lines)) as unknown as Triples;
+}
+
+/**
+ * Puts the triples of the lines into the store. The store reads the text itself, which is many times faster than adding
+ * the triples one by one. That matters because the server answers nobody while it writes a model.
+ */
+function load(store: OxigraphRdfStore, lines: readonly string[]): void {
+  try {
+    store.load(ntOf(lines.filter((line) => !BLANK_NODE.test(line))), { format: 'application/n-triples' });
+    // The store would give blank nodes new labels, and the written file would then differ at every save. So n3 reads
+    // the lines with blank nodes.
+    store.addQuads(triplesOf(lines.filter((line) => BLANK_NODE.test(line))));
+  } catch {
+    // The store refuses a line that holds two triples, which somebody can have written into `model.nt` by hand. n3
+    // reads such a line. If a line is damaged, n3 throws an error with the number of the line.
+    store.addQuads(triplesOf(lines));
+  }
+}
+
 /** Writes rooms' models, keeping a store for each set of declared metamodels, those loaded once. */
 export class RoomWriter {
   private readonly stores = new Map<string, Promise<OxigraphRdfStore>>();
@@ -50,12 +82,11 @@ export class RoomWriter {
     const { modelIri, metamodels } = modelOfLines(lines);
     const store = await this.storeFor(metamodels);
     // From here to the end without a pause: two rooms sharing the store cannot interleave.
-    const io = new ModelIO(store);
-    io.load(lines.map((line) => (/\.\s*$/.test(line) ? line : `${line} .`)).join('\n'), 'room.nt');
     try {
-      return io.serialize(modelIri, { format });
+      load(store, lines);
+      return new ModelIO(store).serialize(modelIri, { format });
     } finally {
-      store.removeQuads(store.getQuads(null, null, null, DataFactory.defaultGraph() as never));
+      store.update('CLEAR DEFAULT');
     }
   }
 
