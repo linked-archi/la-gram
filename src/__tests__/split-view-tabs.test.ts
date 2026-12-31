@@ -529,6 +529,123 @@ describe('keys and gestures for tabs (Req 24.15, VT-DD-20)', () => {
     }
   }, 60_000);
 
+  describe('the concept that a link under Appears in views belongs to', () => {
+    /** Mounts an app whose first diagram has *Web Shop*, selected there, and adds a view of `kind` that has it too. */
+    const withSecondView = async (kind: 'Diagram' | 'Catalog') => {
+      const { app: own, ui: mounted, dispose } = await mountedApp();
+      const { elementManager, viewManager, eventBus } = own.components;
+      const made = (label: string) => elementManager.createElement(`${AM4}ApplicationComponent`, own.session.modelIri!, { label }).value;
+      const [web, payments] = [made('Web Shop'), made('Payments')];
+      const main = own.session.activeViewIri!;
+      const second = own.session.createView(kind, { label: 'Second', open: false });
+      viewManager.addElementToView(main, web, { x: 100, y: 100, width: 120, height: 55 });
+      for (const [i, iri] of [web, payments].entries()) {
+        if (kind === 'Diagram') viewManager.addElementToView(second, iri, { x: 100 + 300 * i, y: 100, width: 120, height: 55 });
+        else viewManager.addMember!(second, iri);
+      }
+      eventBus.emit('model-changed', { origin: 'remote' });
+      await settled();
+      mounted.diagramCanvas.selectIris([web]);
+      /** Follows the link as the Properties tab asks for it. */
+      const follow = async (behind: boolean): Promise<void> => {
+        const detail = { viewIri: second, iri: web, ...(behind ? { behind } : {}) };
+        mounted.propertyPanel.dispatchEvent(new CustomEvent('panel-open-view', { detail, bubbles: true, composed: true }));
+        await settled();
+      };
+      return { own, mounted, dispose, main, second, web, payments, follow };
+    };
+
+    it('is selected in a diagram opened behind once, when its tab is first opened', async () => {
+      const { own, mounted, dispose, main, second, web, payments, follow } = await withSecondView('Diagram');
+      try {
+        await follow(true);
+        const [first, opened] = mounted.panes();
+        expect([first!.viewIri, first!.inUse, opened!.viewIri, opened!.drawn]).toEqual([main, true, second, false]);
+        expect(mounted.propertyPanel.selectedIri).toBe(web);
+
+        await pressTabIn(mounted, opened!);
+        expect(inUse(mounted).viewIri).toBe(second);
+        expect(opened!.canvas.selectedIris()).toEqual([web]);
+        expect(mounted.propertyPanel.selectedIri).toBe(web);
+        expect(mounted.modelExplorer.selectedIri).toBe(web);
+
+        // From then on the tab keeps its own selection, as every tab does.
+        opened!.canvas.selectIris([payments]);
+        await pressTabIn(mounted, first!);
+        await pressTabIn(mounted, opened!);
+        expect(opened!.canvas.selectedIris()).toEqual([payments]);
+        expect(mounted.propertyPanel.selectedIri).toBe(payments);
+        expect(own.session.activeViewIri).toBe(second);
+      } finally {
+        dispose();
+      }
+    }, 60_000);
+
+    it('is selected in a catalog too: its row, after a click and after a middle-click', async () => {
+      const { mounted, dispose, second, web, payments, follow } = await withSecondView('Catalog');
+      try {
+        await follow(false);
+        expect(inUse(mounted).viewIri).toBe(second);
+        expect([mounted.catalogView.selectedIri, mounted.propertyPanel.selectedIri]).toEqual([web, web]);
+
+        mounted.usePane(0);
+        await settled();
+        await follow(true);
+        const opened = mounted.panes().at(-1)!;
+        expect([inUse(mounted).id, opened.viewIri, opened.drawn]).toEqual([mounted.panes()[0]!.id, second, false]);
+        await pressTabIn(mounted, opened);
+        expect(inUse(mounted).id).toBe(opened.id);
+        expect([mounted.catalogView.selectedIri, mounted.propertyPanel.selectedIri]).toEqual([web, web]);
+
+        // Once only: another row picked, the tab left and opened again, and the panels show the catalog, as before.
+        mounted.catalogView.dispatchEvent(new CustomEvent('catalog-select', { detail: { iri: payments } }));
+        expect(mounted.propertyPanel.selectedIri).toBe(payments);
+        mounted.usePane(0);
+        await pressTabIn(mounted, opened);
+        expect(mounted.propertyPanel.selectedIri).toBe(second);
+      } finally {
+        dispose();
+      }
+    }, 60_000);
+
+    it.each(['Diagram', 'Catalog'] as const)('is not selected in a view that has lost it before the tab is opened (%s): the view is', async (kind) => {
+      const { own, mounted, dispose, second, web, follow } = await withSecondView(kind);
+      try {
+        await follow(true);
+        const { viewManager, elementManager, eventBus } = own.components;
+        if (kind === 'Diagram') viewManager.removeElementFromView(second, web);
+        else elementManager.deleteElement(web);
+        eventBus.emit('model-changed', { origin: 'remote' });
+        await settled();
+        const opened = mounted.panes().at(-1)!;
+        await pressTabIn(mounted, opened);
+        expect(opened.canvas.selectedIris()).toEqual([]);
+        expect(mounted.propertyPanel.selectedIri).toBe(second);
+      } finally {
+        dispose();
+      }
+    }, 60_000);
+
+    it('is selected under its new IRI when the model has moved to another namespace before the tab is opened', async () => {
+      const { own, mounted, dispose, web, follow } = await withSecondView('Diagram');
+      try {
+        await follow(true);
+        const from = own.session.namespace()!.namespace;
+        const to = 'https://example.org/moved/';
+        own.setModelNamespace(to, { prefix: 'm', rename: true });
+        await settled();
+        const opened = mounted.panes().at(-1)!;
+        expect(opened.drawn).toBe(false);
+        await pressTabIn(mounted, opened);
+        const moved = to + web.slice(from.length);
+        expect(opened.canvas.selectedIris()).toEqual([moved]);
+        expect(mounted.propertyPanel.selectedIri).toBe(moved);
+      } finally {
+        dispose();
+      }
+    }, 60_000);
+  });
+
   it('keeps a middle-click on la-gram’s own links in the page: la-gram opens in no other browser tab', async () => {
     const { ui: mounted, dispose } = await mountedApp();
     try {
