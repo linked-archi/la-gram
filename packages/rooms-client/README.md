@@ -52,9 +52,9 @@ something has to compile it:
 
 ## Join a room
 
-You need the room's id and the server's address. Both are in the address that la-gram gives you with *Copy address*,
-after `room=` and after `ws=`. Without `ws=`, the server is `ws://localhost:1234`. This program joins a room, and says
-what the others change:
+You need the room's id and the server's address. The room's id is in the address that la-gram gives you with *Copy
+address*, after `room=`. *Room details…*, in the same menu, shows the server. This program joins a room, and says what
+the others change:
 
 ```ts
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
@@ -200,7 +200,7 @@ All of them are optional.
 | `onPresence()` | somebody came, left, or opened or selected something | read `connection.presence()` again |
 | `onChanges(changes)` | your own changes have got further: `waiting`, `sent` or `saved` | [ask before changes are lost](#ask-before-changes-are-lost) |
 | `onSaved(saved)` | the server has saved a revision | the room can be read again after a crash of the server |
-| `onSaveFailed(failure)` | the server cannot save, on a full disk for example. It keeps trying | show it. `onSaved` says when it works again |
+| `onSaveFailed(failure)` | the server cannot save, on a full disk for example. It keeps trying. `failure` says since when, and has the error's `code`. It has a `message` in English if the people in the room can do something about it | show it. `onSaved` says when it works again |
 | `onRefused(refusal)` | your program is out of the room, without having left it | [see below](#when-the-server-refuses) |
 
 ## What your program has to do itself
@@ -269,8 +269,9 @@ The store changes for everybody. If your program has an undo, keep what others h
 
 ## When the server refuses
 
-The server can refuse your program when it joins, and also later, when the client connects again. `onRefused` gets a
-`code`, and a `message` in English for a log:
+The server can refuse your program when it joins, and also later, when the client connects again or sends a change.
+Your program is then out of the room, and the store keeps the model. `onRefused` gets a `code`, and a `message` in
+English:
 
 | `code` | Why | What to do |
 |---|---|---|
@@ -279,10 +280,13 @@ The server can refuse your program when it joins, and also later, when the clien
 | `invalid-room` | the name is longer than 200 characters | give a shorter name |
 | `protocol` | the client and the server speak different protocols, or what answers at the address is not a room server | update the older of the two. `protocols` lists what the server speaks |
 | `generation` | the room was replaced on the server, and your program had changes that were not saved | the store still has them. Save the model, or put it in a new room |
+| `too-large` | the model of the room that you create, or a change, is larger than the server takes | make a large change in smaller steps. For a model that is too large, use another server |
 | `room-unavailable` | the server cannot read the room's files | whoever runs the server finds the reason in its log |
 | `server-blocked` | the browser does not let your page connect to the server. This one does not come from the server, and the `message` has the browser's reason | give the server an address that your page may use ([below](#when-something-goes-wrong)) |
+| `unknown` | the server has a reason that this version of the client does not know | show the `message`, which is the server's |
 
-`REFUSALS` has the codes as constants.
+`REFUSALS` has the codes as constants. `unsaved` is true if your program had changes that the server had not saved. They
+are in the store, and the room may not have them.
 
 ## Which server works with it
 

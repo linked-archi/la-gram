@@ -10,7 +10,7 @@ These pages list every option la-gram has, each with its values, its default and
 | Page | What it lists |
 |---|---|
 | [URL parameters](url-parameters.md) | what the web app reads from its address: the metamodel, the asset mode, a model to open, a collaboration room, Git |
-| [Deployment configuration file](configuration.md) | `la-gram.config.json`, which an installation puts beside the app: modules, Git hosts, token policy, Git defaults |
+| [Deployment configuration file](configuration.md) | `la-gram.config.json`, which an installation puts beside the app: modules, metamodels, the collaboration server, Git hosts, token policy, Git defaults |
 | [Keyboard and mouse](keyboard.md) | every key and gesture, on Windows, Linux and macOS |
 | [File formats and vocabulary](file-formats.md) | the RDF formats la-gram reads and writes, the graphs of a saved file, and how files from other tools and older la-gram files are taken in |
 | [Data kept on your machine](stored-data.md) | each `localStorage` key, the History database, the desktop app's secrets file, and what is not kept |

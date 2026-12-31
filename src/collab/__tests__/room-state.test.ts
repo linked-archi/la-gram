@@ -41,6 +41,14 @@ describe('the words for the state of a room', () => {
     );
   });
 
+  it('gives the reason in the server’s words if the server has any, and then without the code', () => {
+    const message = 'The room has 20,480 triples, and this server takes 20,000 at most.';
+    expect(roomState(facts({ saveFailed: { since: 'at noon', code: 'too-large', message } }))).toEqual({
+      note: 'not saved',
+      detail: `The server has not saved the room since at noon, and gives this reason: ${message}`,
+    });
+  });
+
   it('says that the window has no connection, and whether changes of its own wait for one', () => {
     expect(roomState(facts({ status: 'disconnected' }))).toEqual({ note: 'offline', detail: OFFLINE });
     expect(roomState(facts({ status: 'disconnected', changes: 'sent' }))).toEqual({ note: 'offline', detail: OFFLINE });

@@ -7,6 +7,10 @@
  * {
  *   "modules": { "git": "on" },
  *   "metamodels": { "offered": ["https://meta.linked.archi/archimate4/metamodel#ArchiMate4"] },
+ *   "rooms": {
+ *     "server": "wss://collab.acme.example",
+ *     "notice": ["Rooms are for models of the architecture team. A room is deleted after 30 days."]
+ *   },
  *   "git": {
  *     "hosts": [
  *       { "host": "github.com", "kind": "github" },
@@ -29,6 +33,7 @@
  * `password`, `secret`, …) or a value shaped like a GitHub or GitLab token, or
  * an address with credentials in it, fails the check.
  */
+import { isServerUrl } from './rooms/client/index.js';
 
 /** A module's availability: on by default, off by default, or not offered. */
 export type ModuleAvailability = 'on' | 'off' | 'unavailable';
@@ -61,12 +66,25 @@ export interface GitConfig {
   defaults: GitDefaults;
 }
 
+/** The collaboration server that the deployment gives to every window whose address names none (Req 19.9). */
+export interface RoomsConfig {
+  /** Address of the server. It starts with `ws://` or `wss://`. */
+  server: string;
+  /**
+   * What people are told about the server before they share a model on it, and in *Room details…*: one text for each
+   * paragraph. Empty when the deployment has nothing to say.
+   */
+  notice: readonly string[];
+}
+
 /** The checked configuration. */
 export interface DeploymentConfig {
   modules: Record<string, ModuleAvailability>;
   git: GitConfig;
   /** What the Metamodels menu offers by default (Req 19.8): every entry, or those listed; absent, la-gram's own choice. */
   metamodels?: { offered: readonly string[] | 'all' };
+  /** The deployment's collaboration server. Left out when it names none. */
+  rooms?: RoomsConfig;
 }
 
 /** What reading the file gave. */
@@ -134,7 +152,7 @@ export function checkConfig(raw: unknown): LoadedConfig {
   if (!isObject(raw)) {
     return { config, present: true, failed: true, problems: [`${CONFIG_FILE} must be a JSON object.`] };
   }
-  for (const key of Object.keys(raw)) if (key !== 'modules' && key !== 'git' && key !== 'metamodels') ignored.push(key);
+  for (const key of Object.keys(raw)) if (!['modules', 'git', 'metamodels', 'rooms'].includes(key)) ignored.push(key);
 
   if (raw['modules'] !== undefined) {
     if (!isObject(raw['modules'])) fatal.push('“modules” must be an object: { "git": "on" | "off" | "unavailable" }.');
@@ -159,6 +177,11 @@ export function checkConfig(raw: unknown): LoadedConfig {
         fatal.push(`metamodels.offered must be "all" or a list of metamodel IRIs, not ${JSON.stringify(offered)}.`);
       }
     }
+  }
+
+  if (raw['rooms'] !== undefined) {
+    const rooms = checkRooms(raw['rooms'], fatal, ignored);
+    if (rooms) config.rooms = rooms;
   }
 
   const git = raw['git'];
@@ -187,6 +210,30 @@ export function checkConfig(raw: unknown): LoadedConfig {
     failed: false,
     problems: ignored.length > 0 ? [`${CONFIG_FILE}: ignored what la-gram does not know: ${ignored.join(', ')}.`] : [],
   };
+}
+
+/** Checks `rooms`. Returns `undefined` if it names no server that a window can use. */
+function checkRooms(value: unknown, fatal: string[], ignored: string[]): RoomsConfig | undefined {
+  if (!isObject(value)) {
+    fatal.push('“rooms” must be an object: { "server": "wss://…", "notice": ["…"] }.');
+    return undefined;
+  }
+  for (const key of Object.keys(value)) if (key !== 'server' && key !== 'notice') ignored.push(`rooms.${key}`);
+  const { server, notice } = value;
+  if (server === undefined) {
+    // A notice is about the server beside it. Nobody would see one without a server.
+    if (notice !== undefined) fatal.push('rooms.notice needs rooms.server, the server that it is about.');
+    return undefined;
+  }
+  if (typeof server !== 'string' || !isServerUrl(server.trim())) {
+    fatal.push(`rooms.server must be an address that starts with ws:// or wss://, not ${JSON.stringify(server)}.`);
+    return undefined;
+  }
+  if (notice !== undefined && !(Array.isArray(notice) && notice.every((text) => typeof text === 'string' && text.trim()))) {
+    fatal.push(`rooms.notice must be a list of texts, one for each paragraph, not ${JSON.stringify(notice)}.`);
+    return undefined;
+  }
+  return { server: server.trim(), notice: (notice as string[] | undefined)?.map((text) => text.trim()) ?? [] };
 }
 
 function checkHosts(value: unknown, fatal: string[]): GitHostConfig[] | undefined {

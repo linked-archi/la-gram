@@ -55,6 +55,17 @@ describe('the check', () => {
     expect(checkConfig({}).config.metamodels).toBeUndefined();
   });
 
+  it('the server for rooms, with what people are told about it (Req 19.9)', () => {
+    const server = 'wss://collab.acme.example/rooms';
+    const loaded = checkConfig({ rooms: { server: ` ${server} `, notice: [' Rooms are deleted after 30 days. ', 'Ask the architecture team.'], colour: 'red' } });
+    expect(loaded.failed).toBe(false);
+    expect(loaded.config.rooms).toEqual({ server, notice: ['Rooms are deleted after 30 days.', 'Ask the architecture team.'] });
+    expect(loaded.problems).toEqual([expect.stringMatching(/ignored what la-gram does not know: rooms\.colour/)]);
+    // The notice is optional, and an empty object names no server.
+    expect(checkConfig({ rooms: { server: 'ws://localhost:1234' } }).config.rooms).toEqual({ server: 'ws://localhost:1234', notice: [] });
+    expect(checkConfig({ rooms: {} })).toEqual({ config: defaultConfig(), present: true, failed: false, problems: [] });
+  });
+
   it('unknown keys are said, and ignored', () => {
     const loaded = checkConfig({ theme: 'dark', git: { colour: 'red', defaults: { author: 'x' } } });
     expect(loaded.failed).toBe(false);
@@ -66,6 +77,11 @@ describe('the check', () => {
     ['a module value', { modules: { git: 'maybe' } }, /modules\.git must be "on", "off" or "unavailable"/],
     ['metamodels not an object', { metamodels: ['https://meta.linked.archi/c4/metamodel#C4Model'] }, /“metamodels” must be an object/],
     ['what the menu offers', { metamodels: { offered: ['C4'] } }, /metamodels\.offered must be "all" or a list of metamodel IRIs/],
+    ['rooms not an object', { rooms: 'wss://collab.acme.example' }, /“rooms” must be an object/],
+    ['a server for rooms that is a web address', { rooms: { server: 'https://collab.acme.example' } }, /rooms\.server must be an address that starts with ws:\/\/ or wss:\/\/, not "https:\/\/collab\.acme\.example"/],
+    ['a server for rooms with a password', { rooms: { server: 'wss://ana:secret@collab.acme.example' } }, /rooms\.server is an address with credentials in it/],
+    ['words about a server that is not named', { rooms: { notice: ['Rooms are deleted after 30 days.'] } }, /rooms\.notice needs rooms\.server/],
+    ['words that are not a list', { rooms: { server: 'wss://collab.acme.example', notice: 'Rooms are deleted.' } }, /rooms\.notice must be a list of texts/],
     ['a token policy', { git: { rememberTokens: 'always' } }, /rememberTokens must be "ask" or "never"/],
     ['hosts not a list', { git: { hosts: 'github.com' } }, /git\.hosts must be a list/],
     ['a host’s kind', { git: { hosts: [{ host: 'git.acme.example', kind: 'gitea' }] } }, /kind must be "github" or "gitlab"/],

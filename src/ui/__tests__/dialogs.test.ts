@@ -387,6 +387,46 @@ describe('the dialog that offers answers', () => {
   });
 });
 
+describe('the prompt dialog', () => {
+  const sentences = ['Whoever has the address can read the model.', 'See https://example.org/rooms.'];
+  const field = () => dialog().querySelector<HTMLInputElement>('input')!;
+  const enterOn = (target: HTMLElement) => {
+    const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    target.focus();
+    target.dispatchEvent(key);
+    return key;
+  };
+
+  it('asks for one line of text, with what to read before answering above the field', async () => {
+    const plain = domDialogs.prompt('Share this model', 'Room name', 'Shop');
+    expect(dialog().querySelectorAll('p')).toHaveLength(0);
+    expect(field().hasAttribute('aria-describedby')).toBe(false);
+    ok();
+    expect(await plain).toBe('Shop');
+
+    const answered = domDialogs.prompt('Share this model', 'Room name', 'Shop', { sentences });
+    const body = dialog().querySelector('.la-dialog-body')!;
+    expect([...body.querySelectorAll('p, label, input')].map((part) => part.textContent)).toEqual([...sentences, 'Room name', '']);
+    const link = body.querySelector('a')!;
+    expect([link.textContent, link.getAttribute('href'), link.target]).toEqual(['https://example.org/rooms', 'https://example.org/rooms', '_blank']);
+    // The field has the focus, and a screen reader reads the sentences with it.
+    await Promise.resolve();
+    expect(document.activeElement).toBe(field());
+    expect(document.getElementById(field().getAttribute('aria-describedby')!)?.textContent).toBe(sentences.join(''));
+    field().value = ' Web shop ';
+    enterOn(field());
+    expect(await answered).toBe('Web shop');
+  });
+
+  it('leaves Enter to a link that has the focus, so that reading about the question does not answer it', async () => {
+    const answered = domDialogs.prompt('Share this model', 'Room name', 'Shop', { sentences });
+    expect(enterOn(dialog().querySelector('a')!).defaultPrevented).toBe(false);
+    expect(document.querySelector('.la-dialog')).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(await answered).toBeNull();
+  });
+});
+
 describe('the confirm dialog', () => {
   it('leaves Enter to Cancel when Cancel has the focus, and confirms on Enter anywhere else', async () => {
     const buttons = () => [...dialog().querySelectorAll<HTMLButtonElement>('.la-dialog-footer .la-button')];
@@ -433,6 +473,19 @@ describe('the details dialog (About, the keyboard shortcuts)', () => {
     ok();
     await closed;
     expect(document.querySelector('.la-dialog')).toBeNull();
+  });
+
+  it('makes links of the web addresses in a paragraph only where it is asked to', async () => {
+    const text = 'See https://example.org/rooms.';
+    const closed = domDialogs.details!('Room details', [
+      { kind: 'text', text },
+      { kind: 'text', text, links: true },
+    ]);
+    const paragraphs = [...dialog().querySelectorAll('.la-details-text')];
+    expect(paragraphs.map((p) => p.textContent)).toEqual([text, text]);
+    expect(paragraphs.map((p) => [...p.querySelectorAll('a')].map((a) => a.getAttribute('href')))).toEqual([[], ['https://example.org/rooms']]);
+    ok();
+    await closed;
   });
 
   it('copies its text with the copy button, and stays open', async () => {

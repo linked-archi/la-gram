@@ -20,7 +20,13 @@
  */
 
 import * as Y from 'yjs';
-import { HocuspocusProvider, MessageType, WebSocketStatus, type onMessageParameters } from '@hocuspocus/provider';
+import {
+  HocuspocusProvider,
+  MessageType,
+  WebSocketStatus,
+  type onCloseParameters,
+  type onMessageParameters,
+} from '@hocuspocus/provider';
 import type { ObservableRdfStore, StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import type { SingleValued } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import {
@@ -64,6 +70,9 @@ const CREATOR_RETRY_MS = 1_000;
  * of each client's changes that document holds. An update carries changes.
  */
 const SYNC = { step1: 0, update: 2 } as const;
+
+/** The code with which a server closes a connection that sent it a larger message than it takes (RFC 6455). */
+const MESSAGE_TOO_LARGE = 1009;
 
 /** What a client says about itself to the others in the room. */
 export interface PresenceState {
@@ -136,8 +145,8 @@ export interface RoomRevision {
 /** Why a client left a room that it did not ask to leave. */
 export interface RoomRefusal extends Refusal {
   /**
-   * True if the server refused the client as `generation` while the client held changes that the server had not
-   * saved. Those changes are still in the store, and nowhere else.
+   * True if the client held changes that the server had not saved. Those changes are still in the store, and the room
+   * may not have them.
    */
   unsaved?: boolean;
 }
@@ -193,9 +202,9 @@ export interface RoomConnectionOptions {
   /** Called with the new value of {@link RoomConnection.changes} each time the value has changed. */
   onChanges?: (changes: RoomChanges) => void;
   /**
-   * Called once if the client leaves the room without {@link RoomConnection.leave}: the server refused the client, the
-   * browser does not let the page connect to the server, or the server did not send the `room` message within
-   * `roomMessageTimeout`. The store keeps the model it has.
+   * Called once if the client leaves the room without {@link RoomConnection.leave}: the server refused the client or
+   * cut it off because of a message that was too large, the browser does not let the page connect to the server, or the
+   * server did not send the `room` message within `roomMessageTimeout`. The store keeps the model it has.
    */
   onRefused?: (refusal: RoomRefusal) => void;
   /**
@@ -340,9 +349,11 @@ const CODES: readonly string[] = Object.values(REFUSALS);
 /** Reads the reason that the server gave for refusing the client. */
 function readRefusal(reason: string): Refusal {
   const message = readJson(reason);
-  if (message && CODES.includes(message.code as string) && typeof message.message === 'string') {
+  if (typeof message?.code === 'string' && typeof message.message === 'string') {
     return {
-      code: message.code as RefusalCode,
+      // A newer server can refuse a client for a reason that this client does not know. The server's words explain it
+      // (key design decision 185).
+      code: CODES.includes(message.code) ? (message.code as RefusalCode) : REFUSALS.unknown,
       message: message.message,
       ...(Array.isArray(message.protocols) ? { protocols: message.protocols.filter(Number.isInteger) as number[] } : {}),
       ...(typeof message.generation === 'string' ? { generation: message.generation } : {}),
@@ -414,7 +425,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     const value: RoomToken = {
       protocol: PROTOCOL,
       intent,
-      ...(intent === INTENTS.create ? { name: options.name ?? '' } : {}),
+      ...(intent === INTENTS.create ? { name: options.name ?? '', triples: store.modelSize() } : {}),
       ...(generation !== undefined ? { generation } : {}),
     };
     return JSON.stringify(value);
@@ -491,10 +502,11 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     close(session);
   };
 
-  const leaveWith = (refusal: RoomRefusal): void => {
+  const leaveWith = (refusal: Refusal): void => {
     if (left) return;
+    const allSaved = changes() === CHANGES.saved;
     leave();
-    options.onRefused?.(refusal);
+    options.onRefused?.({ ...refusal, ...(allSaved ? {} : { unsaved: true }) });
   };
 
   /** Starts the binding once the current connection has synced and the server has sent the `room` message. */
@@ -536,14 +548,15 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   const received = (s: Session, payload: string): void => {
     const message = readMessage(payload);
     if (message?.type === MESSAGES.room) {
-      const { id, revision, stateVector, saveFailed } = message;
+      const { id, revision, stateVector } = message;
       if (typeof id !== 'string' || typeof message.name !== 'string' || typeof revision !== 'number' || !isStateVector(stateVector)) return;
+      const failure = readSaveFailure(message.saveFailed);
       const room: RoomInfo = {
         id,
         name: message.name,
         ...(typeof message.generation === 'string' ? { generation: message.generation } : {}),
         revision,
-        ...(isSaveFailure(saveFailed) ? { saveFailed } : {}),
+        ...(failure ? { saveFailed: failure } : {}),
       };
       name = room.name;
       if (room.generation !== undefined) generation = room.generation;
@@ -566,8 +579,8 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       options.onSaved?.({ generation: message.generation, revision });
       tell();
     } else if (message?.type === MESSAGES.saveFailed) {
-      const failure = { since: message.since, code: message.code };
-      if (isSaveFailure(failure)) options.onSaveFailed?.(failure);
+      const failure = readSaveFailure(message);
+      if (failure) options.onSaveFailed?.(failure);
     }
   };
 
@@ -630,16 +643,26 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   const refused = (reason: string): void => {
     const refusal = readRefusal(reason);
     if (goesOnCreating(refusal.code)) return;
-    if (refusal.code !== REFUSALS.generation) return leaveWith(refusal);
-    // The room has a new generation since this client was last in it (key design decision 140).
-    if (unsaved()) return leaveWith({ ...refusal, unsaved: true });
-    // The server saved everything that this client changed, so the client joins again with a new document, and
-    // takes the room's model as any join does.
+    if (refusal.code !== REFUSALS.generation || unsaved()) return leaveWith(refusal);
+    // The room has a new generation since this client was last in it (key design decision 140). The server saved
+    // everything that this client changed, so the client joins again with a new document, and takes the room's model
+    // as any join does.
     close(session);
     generation = undefined;
     savedVector = {};
     open();
     tell();
+  };
+
+  /**
+   * Leaves the room after the server closed the connection because of a message that was too large. The provider would
+   * connect again and send the same message again, about once a second and for ever (key design decision 185).
+   */
+  const cutOff = (): void => {
+    leaveWith({
+      code: REFUSALS.tooLarge,
+      message: `The ${intent === INTENTS.create ? 'model' : 'change'} is larger than the server takes.`,
+    });
   };
 
   const open = (): void => {
@@ -736,6 +759,13 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     s.provider.on('message', ({ message }: onMessageParameters) => {
       if (s === session) heard(s, message);
     });
+    s.provider.on('close', ({ event }: onCloseParameters) => {
+      if (event.code !== MESSAGE_TOO_LARGE) return;
+      // Outside the provider's own call, as after a refusal.
+      setTimeout(() => {
+        if (s === session && !left) cutOff();
+      }, 0);
+    });
     // Publish this client's name, colour, view and selection before listening for presence changes.
     // Otherwise `onPresence` would be called for the client's own first values.
     s.provider.awareness?.setLocalStateField('user', { name: userName, color });
@@ -802,7 +832,9 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   };
 }
 
-function isSaveFailure(value: unknown): value is SaveFailure {
-  const failure = value as Partial<SaveFailure> | undefined;
-  return typeof failure?.since === 'string' && typeof failure.code === 'string';
+/** Returns the failed save that a part of a message describes, or `undefined` if it does not describe one. */
+function readSaveFailure(value: unknown): SaveFailure | undefined {
+  const { since, code, message } = (value ?? {}) as Record<string, unknown>;
+  if (typeof since !== 'string' || typeof code !== 'string') return undefined;
+  return { since, code, ...(typeof message === 'string' ? { message } : {}) };
 }

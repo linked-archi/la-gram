@@ -3,8 +3,9 @@
  * decision 150), also when `model.nt` has a damaged line (140), and with the metamodels that the model declares (151).
  * Then what the room's menu does (153), the name that the others see (155), the state of the room that the window
  * shows (156), what la-gram asks before a window leaves a room or after the server has refused it (157), and what a
- * person is told whose change was lost to a change that somebody else made at the same moment (159). Last, what a window
- * says when its address cannot lead to a room (146, 166).
+ * person is told whose change was lost to a change that somebody else made at the same moment (159). Then what a window
+ * says when its address cannot lead to a room (146, 166), and when the server refuses it for a reason of its own. Last,
+ * the server that the site names for its rooms (Req 19.9).
  * The app, the connection and the collaboration server are the real ones. The toolbar, the canvas, the dialogs, the
  * clipboard and the address bar are stand-ins, so the tests need no DOM.
  *
@@ -22,7 +23,10 @@ import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js'
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { IRI, T, nn, triple, tripleTerm } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { createApp, type App } from '../../app.js';
+import type { RoomsConfig } from '../../config.js';
 import { startProxy, type TestProxy } from '../../rooms/client/__tests__/proxy.js';
+import { startRefusingServer, type RefusingServer } from '../../rooms/client/__tests__/refusing-server.js';
+import { PROTOCOL } from '../../rooms/client/index.js';
 import { nodeFiles, type RoomFiles } from '../../rooms/server/files.js';
 import { startRoomServer, type RoomServer } from '../../rooms/server/server.js';
 import { RoomStorage, docOfLines } from '../../rooms/server/storage.js';
@@ -50,6 +54,7 @@ let server: RoomServer | undefined;
 const windows: Collaboration[] = [];
 const disks: Array<{ full: boolean }> = [];
 const proxies: TestProxy[] = [];
+const refusing: RefusingServer[] = [];
 
 afterEach(async () => {
   for (const window of windows.splice(0)) window.leave();
@@ -59,6 +64,7 @@ afterEach(async () => {
   for (const disk of disks.splice(0)) disk.full = false;
   await server?.stop();
   server = undefined;
+  for (const other of refusing.splice(0)) await other.stop();
   if (dataDir) await rm(dataDir, { recursive: true, force: true });
   dataDir = undefined;
   vi.unstubAllGlobals();
@@ -140,6 +146,10 @@ function fillableFiles(): { files: RoomFiles; disk: { full: boolean } } {
 /** The address of the test's server. */
 const serverUrl = () => `ws://127.0.0.1:${server!.port}`;
 
+/** What *Share this model* asks when the window's address names a server on this host, and the site names another. */
+const shareOn = (host = new URL(serverUrl()).host) =>
+  `Share this model\nThe model goes to the server at ${host}, which the address of this page names.\nRoom name`;
+
 /** A window of la-gram, with an app of its own. */
 interface JoiningWindow {
   app: App;
@@ -191,8 +201,13 @@ interface WindowOptions {
   userName?: string;
   /** The address that the window is opened with. `http://localhost/` by default. */
   address?: string;
-  /** The address at which the window reaches the server, for a window behind a proxy. The server's own by default. */
-  through?: string;
+  /**
+   * The server in the address, for a window behind a proxy. `null` for an address that names no server. The test's
+   * server by default.
+   */
+  through?: string | null;
+  /** The server that the site names for its rooms, and what it tells people about that server. */
+  deployment?: RoomsConfig;
 }
 
 /**
@@ -219,8 +234,8 @@ async function open(options: WindowOptions = {}): Promise<JoiningWindow> {
     asked.push(`${title}\n${message}`);
     return answers.shift() === true;
   });
-  vi.spyOn(domDialogs, 'prompt').mockImplementation(async (title, label) => {
-    asked.push(`${title}\n${label}`);
+  vi.spyOn(domDialogs, 'prompt').mockImplementation(async (title, label, _initial, { sentences = [] } = {}) => {
+    asked.push([title, ...sentences, label].join('\n'));
     return chosen();
   });
   vi.spyOn(domDialogs, 'ask').mockImplementation(async (title, sentences, offered) => {
@@ -280,7 +295,8 @@ async function open(options: WindowOptions = {}): Promise<JoiningWindow> {
   const room = options.room === undefined ? ROOM : options.room;
   const collaboration = startCollaboration(app, ui, {
     ...(room !== null ? { room } : {}),
-    serverUrl: options.through ?? serverUrl(),
+    ...(options.through !== null ? { serverUrl: options.through ?? serverUrl() } : {}),
+    ...(options.deployment ? { deployment: options.deployment } : {}),
     ...(options.userName ? { userName: options.userName } : {}),
   });
   windows.push(collaboration);
@@ -763,7 +779,7 @@ describe('a window that the server refuses with changes that the room never got 
 
   it('offers the three ways on, and comes back after a copy is saved, after a join that is not confirmed, and after no name for a new room', async () => {
     const { window, element, lines } = await refused(['save', 'join', false, 'create', null, null]);
-    await eventually(() => expect(window.asked).toEqual([LEFT, LEFT, JOIN_AGAIN, LEFT, 'Share this model\nRoom name', LEFT]));
+    await eventually(() => expect(window.asked).toEqual([LEFT, LEFT, JOIN_AGAIN, LEFT, shareOn(), LEFT]));
     expect(window.commands).toEqual(['save']);
     expect(vi.mocked(domDialogs.ask).mock.calls[0]![2]).toEqual([
       { value: 'save', label: 'Save a copy…', primary: true },
@@ -795,7 +811,7 @@ describe('a window that the server refuses with changes that the room never got 
   it('creates a new room with the window’s model, which has the changes', async () => {
     const { window, element, lines } = await refused(['create', 'Shop, second try']);
     await eventually(() => expect(window.indicator().address).toBeDefined());
-    expect(window.asked).toEqual([LEFT, 'Share this model\nRoom name']);
+    expect(window.asked).toEqual([LEFT, shareOn()]);
     const room = window.collaboration.room();
     expect(room).not.toBe(ROOM);
     expect(window.indicator()).toMatchObject({ status: 'connected', room: 'Shop, second try' });
@@ -1049,5 +1065,193 @@ describe('a window whose browser does not let it connect to the server (key desi
     expect(window.indicator().status).toBe('off');
     expect(window.address()).toBe('https://localhost/');
     expect(linesOf(window.app.components.store as ObservableRdfStore)).toEqual(model);
+  });
+});
+
+describe('a window that the server refuses for a reason of its own', () => {
+  const FULL = { code: 'too-many-rooms', message: 'This server has 1,000 rooms already.' };
+  const STILL_HERE = 'The model is still in this window, which is no longer in the room.';
+  const reasonGiven = ({ message }: { message: string }) => `The server at ${refusing.at(-1)!.url} gives this reason:\n${message}`;
+
+  it('shows the reason as the words of the server, and is outside the room', async () => {
+    refusing.push(await startRefusingServer(FULL));
+    const { url } = refusing[0]!;
+    const ben = await open({ through: url });
+    await eventually(() => expect(ben.said).toEqual([`Cannot join the room\n${reasonGiven(FULL)}`]));
+    expect(ben.covered()).toBe(false);
+    expect(ben.collaboration.room()).toBeUndefined();
+
+    const ana = await open({ room: null, through: url });
+    ana.answers.push('Web shop');
+    ana.choose('share');
+    await eventually(() => expect(ana.said).toEqual([`Cannot share the model\n${reasonGiven(FULL)}`]));
+    expect(ana.collaboration.room()).toBeUndefined();
+    expect(ana.address()).toBe('http://localhost/');
+  });
+
+  /**
+   * Puts a window in the room. Then a server that refuses everybody with `refusal` takes the place of the room's server.
+   * If `edits` is true, the window has a change by then that the room never got. The window answers the dialogs that
+   * follow with `answers`.
+   */
+  async function refusedInItsRoom(refusal: Record<string, unknown>, edits: boolean, answers: Array<string | boolean | null>) {
+    await serve(shop({ diagram: true }).lines);
+    const { port } = server!;
+    const window = await join();
+    await stopServer();
+    await eventually(() => expect(window.indicator().status).toBe('disconnected'));
+    if (edits) edit(window, 'Made while the server was stopped');
+    window.answers.push(...answers);
+    refusing.push(await startRefusingServer(refusal, port));
+    await eventually(() => expect(window.asked).not.toEqual([]));
+    return window;
+  }
+
+  it('leaves the room that it was in, offers the ways on, and asks before it joins again only if a change would be lost', async () => {
+    const left = () =>
+      [
+        'Left the room',
+        reasonGiven(FULL),
+        STILL_HERE,
+        'You can save the model as a file, or share it as a new room, or join the room again.',
+        'Save a copy… | Create a new room | Join the room again',
+      ].join('\n');
+    const saved = await refusedInItsRoom(FULL, false, ['save', 'join']);
+    // The server refuses the window again, which is not in the room this time.
+    await eventually(() => expect(saved.said).toEqual([`Cannot join the room\n${reasonGiven(FULL)}`]));
+    expect(saved.asked).toEqual([left(), left()]);
+    expect(saved.commands).toEqual(['save']);
+
+    await refusing.pop()!.stop();
+    await rm(dataDir!, { recursive: true });
+    const unsaved = await refusedInItsRoom(FULL, true, ['join', false, null]);
+    await eventually(() => expect(unsaved.asked).toHaveLength(3));
+    expect(unsaved.asked).toEqual([left(), expect.stringMatching(/^Join the room again\n.*Your latest changes, which the room does not have, are lost/), left()]);
+    expect(unsaved.said).toEqual([]);
+  });
+
+  it('offers only to save the model when the server speaks a later protocol, which takes nothing from this window', async () => {
+    const window = await refusedInItsRoom({ code: 'protocol', message: 'Update la-gram.', protocols: [PROTOCOL + 1] }, true, ['save', 'join']);
+    await eventually(() => expect(window.commands).toEqual(['save']));
+    expect(window.asked).toEqual([
+      [
+        'Left the room',
+        `The collaboration server at ${refusing[0]!.url} is newer than this la-gram.`,
+        'Reload the page, or update la-gram, to use it.',
+        STILL_HERE,
+        'You can save the model as a file.',
+        'Save a copy…',
+      ].join('\n'),
+    ]);
+    expect(window.collaboration.room()).toBeUndefined();
+  });
+
+  it('says that the room is gone when it was deleted while the window was in it, and can share the model as a new room', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const window = await join();
+    const element = edit(window);
+    await eventually(() => expect(window.indicator().detail).toBe(SAVED));
+    const startAgain = await stopServer();
+    await rm(path.join(dataDir!, ROOM), { recursive: true });
+    window.answers.push('create', 'Shop, second try');
+    await startAgain();
+    await eventually(() => expect(window.asked).toHaveLength(2));
+    await eventually(() => expect(window.indicator().address).toBeDefined());
+    expect(window.asked).toEqual([
+      [
+        'Left the room',
+        `The server at ${serverUrl()} no longer has the room.`,
+        STILL_HERE,
+        'You can save the model as a file, or share it as a new room.',
+        'Save a copy… | Create a new room',
+      ].join('\n'),
+      shareOn(),
+    ]);
+    const room = window.collaboration.room();
+    expect(room).not.toBe(ROOM);
+    expect((await savedLines(room)).some((line) => line.includes(element))).toBe(true);
+  });
+
+  it('leaves the room when a change is too large for the server, keeps the change, and can join again without it', async () => {
+    const { lines } = shop({ diagram: true });
+    await serve(lines);
+    const proxy = await startProxy(server!.port);
+    proxies.push(proxy);
+    const window = await join({ through: proxy.url });
+    window.answers.push('join', true);
+    proxy.limit(10_000);
+    const element = edit(window, 'A long name. '.repeat(2_000));
+    const has = () => linesOf(window.app.components.store as ObservableRdfStore).some((line) => line.includes(element));
+    await eventually(() => expect(window.asked).toHaveLength(2));
+    expect(window.asked).toEqual([
+      [
+        'Left the room',
+        `Your latest changes are too large for the server at ${proxy.url}, so they could not go into the room.`,
+        'They are still in this window, which is no longer in the room.',
+        'You can save the model with them as a file, or join the room again without them.',
+        'Save a copy… | Join the room again',
+      ].join('\n'),
+      expect.stringMatching(/^Join the room again\n/),
+    ]);
+    await eventually(() => expect(window.collaboration.isConnected()).toBe(true));
+    await eventually(() => expect(window.covered()).toBe(false));
+    expect(window.collaboration.room()).toBe(ROOM);
+    expect(has()).toBe(false);
+    expect(await savedLines()).toEqual(lines);
+  });
+});
+
+describe('a window of a site that names a server for its rooms (Req 19.9)', () => {
+  const NOTICE = ['Rooms on this server are for trying la-gram.', 'See https://example.org/rooms.'];
+
+  it('shares a model there without a setting, says what the site tells people, and gives an address without the server', async () => {
+    await serve();
+    const deployment = { server: serverUrl(), notice: NOTICE };
+    const ana = await open({ room: null, through: null, deployment });
+    ana.answers.push('Web shop');
+    ana.choose('share');
+    await eventually(() => expect(ana.indicator().address).toBeDefined());
+    expect(ana.asked).toEqual([['Share this model', ...NOTICE, 'Room name'].join('\n')]);
+    const room = ana.collaboration.room()!;
+    expect(ana.indicator().address).toBe(`http://localhost/?room=${room}`);
+    expect(ana.address()).toBe(`http://localhost/?room=${room}`);
+
+    // Somebody who opens this address on the same site joins the room, and can read the same words there.
+    const ben = await join({ room, through: null, deployment });
+    ben.choose('room-details');
+    await eventually(() => expect(ben.said).toHaveLength(1));
+    expect(ben.said[0]).toMatch(new RegExp(`^Room details\nRoom +Web shop\nServer +${serverUrl()}\nStatus .*\n${NOTICE.join('\n')}\nThe others see you as `));
+  });
+
+  it('uses the server that its address names instead, and tells nobody the site’s words about another server', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const deployment = { server: 'wss://rooms.example.org', notice: NOTICE };
+    const ben = await join({ deployment });
+    expect(ben.indicator().address).toBe(`http://localhost/?room=${ROOM}&ws=${serverUrl()}`);
+    ben.choose('room-details');
+    await eventually(() => expect(ben.said).toHaveLength(1));
+    expect(ben.said[0]).toContain(serverUrl());
+    expect(ben.said[0]).not.toContain(NOTICE[0]);
+
+    const ana = await open({ room: null, deployment });
+    ana.choose('share');
+    await eventually(() => expect(ana.asked).toEqual([shareOn()]));
+  });
+
+  it.each([
+    ['a path that reads like a sentence', 'wss://rooms.example.net/ is the server of Acme', 'rooms.example.net'],
+    ['another name before an @', 'wss://acme.example@rooms.example.net:6000', 'rooms.example.net:6000'],
+    ['a letter of another alphabet', 'wss://\u0430cme.example', 'xn--cme-5cd.example'],
+  ])('shows only the host of the server that its address names, when the address has %s', async (_what, through, host) => {
+    const window = await open({ room: null, through });
+    window.choose('share');
+    await eventually(() => expect(window.asked).toEqual([shareOn(host)]));
+    expect(window.collaboration.room()).toBeUndefined();
+  });
+
+  it('says nothing about the server when neither its address nor the site names one', async () => {
+    const window = await open({ room: null, through: null });
+    window.choose('share');
+    await eventually(() => expect(window.asked).toEqual(['Share this model\nRoom name']));
   });
 });
