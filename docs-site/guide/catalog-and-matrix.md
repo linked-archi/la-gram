@@ -74,9 +74,9 @@ other tabs, start again when another view opens in the tab, and go when it close
 a step of the catalog's tab. While you type in a cell, ++ctrl+z++ undoes your typing, not the catalog's last
 step.
 
-A change of the whole model made with a catalog in use, such as a checkpoint restored or a pull, is not a
-step: it cannot be undone there, and the catalog's steps before it go ([Restore](history.md#restore)). A
-matrix keeps no steps, except a deletion from the model.
+A change of the whole model made with a catalog in use, such as a checkpoint restored or a pull, is one step there
+too, if the model still has the catalog after it ([Restore](history.md#restore)). A matrix keeps no steps, except a
+deletion from the model.
 
 The example's catalog, "Who is who", presents the two business actors. In the file, that is all it takes:
 

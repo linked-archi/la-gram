@@ -398,14 +398,13 @@ export interface MountedUi {
   /**
    * A change of the whole model — these N-Triples lines `removed` from it, these `added`, made by `apply` — recorded as
    * one step to undo where it can be undone (Req 9.14, VT-DD-8): when it takes the view in use away, a diagram it
-   * leaves is put in use first. False where nothing records it, a catalog or a matrix in use, or a tab on a view gone
-   * before: `apply` has run all the same.
+   * leaves is put in use first. The step is recorded on the diagram or the catalog in use after that. False where
+   * nothing records it, a matrix in use, or a tab on a view gone before: `apply` has run all the same.
    */
   recordWholeChange(change: { removed: readonly string[]; added: readonly string[] }, apply: () => void): boolean;
   /**
-   * What a dialog asking for such a change says of undo, before the change is known, as the tab in use is now: that
-   * undo in the diagram in use after it takes `what` back, that it cannot, or with a catalog or a matrix in use that
-   * it may not.
+   * What the dialog of *Open this version* says of undo. It asks before the version is read, so the answer goes by the
+   * tab in use now: undo takes `what` back, or cannot, or, with a catalog or a matrix in use, when it cannot.
    */
   wholeChangeUndo(what: string): string;
   /** Every pane but the one in use closed — for the tests: another model opened closes them in `onModelLoaded`. */
@@ -4286,9 +4285,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * - `open`: else such a diagram opened in the tab in use, whose steps begin again with this one;
    * - `hold`: no diagram kept, the diagram in use stays on its view gone, which undo there brings back, as before the
    *   tabs (`holds`);
-   * - `none`: no diagram kept and a catalog or a matrix in use, or a tab on a view gone before the change that undo
-   *   does not bring back: nothing records the step, as the tab goes, or another view, one the change brings, opens in
-   *   it, clearing its steps.
+   * - `none`: no diagram kept and a catalog or a matrix in use that the change takes away, or a tab on a view gone
+   *   before the change that undo does not bring back: nothing records the step, as the tab goes, or another view, one
+   *   the change brings, opens in it, clearing its steps.
    *
    * A tab that shows no view, because the model has none (`syncPanes`), stays as well, and records no step.
    */
@@ -4305,25 +4304,35 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (diagram) return { to: 'open', viewIri: diagram.iri };
     return { to: pane.kind === 'diagram' && here ? 'hold' : 'none' };
   };
-  /** Whether the step will be recorded, as the hand-over leaves a diagram in use or not. */
+  /** Whether the step will be recorded: on a diagram or a catalog, but not on a matrix or in a tab that shows no view. */
   const recordsStep = (handing: HandOver): boolean =>
-    handing.to === 'stay' ? pane.kind === 'diagram' && Boolean(pane.viewIri) : handing.to !== 'none';
+    handing.to === 'stay' ? pane.kind !== 'matrix' && Boolean(pane.viewIri) : handing.to !== 'none';
   /**
    * What a change of the whole model's dialog says of undo, before it is asked (VT-DD-8). With the hand-over known,
    * whether the step is recorded. Without it — *Open this version*, which asks before the version is read — as the
-   * tab in use is now: a diagram there, or one holding its view gone, records it whatever the change keeps; a catalog
-   * or a matrix only where the change takes its view away and keeps a diagram. A tab that shows no view records none.
+   * tab in use is now:
+   *
+   * - a diagram there, or one holding its view gone, records it whatever the change keeps;
+   * - a catalog records it if the version has that catalog, and hands over to a diagram that the version has otherwise;
+   * - a matrix records none, unless the change takes its view away and keeps a diagram.
+   *
+   * A tab that shows no view records none.
    */
   const undoSaid = (what: string, handing?: HandOver): string => {
-    const diagram = pane.kind === 'diagram';
-    const recorded = handing
-      ? recordsStep(handing)
-      : diagram && (Boolean(viewManager.getView?.(pane.viewIri ?? '')) || holds(pane));
-    if (recorded) return `Undo, in the diagram in use after it, takes ${what} back while that diagram stays open.`;
-    if (diagram) return 'It cannot be undone, because no view is open.';
-    return handing
-      ? 'With a catalog or a matrix in use it cannot be undone: open a diagram first to be able to undo it.'
-      : 'With a catalog or a matrix in use it may not be undoable: open a diagram first to be able to undo it.';
+    const undone = (view: string): string => `Undo, in the ${view} in use after it, takes ${what} back while that ${view} stays open.`;
+    if (handing && recordsStep(handing)) return undone(handing.to === 'stay' ? pane.kind : 'diagram');
+    switch (pane.kind) {
+      case 'matrix':
+        return `With a matrix in use it ${handing ? 'cannot be undone' : 'may not be undoable'}: open a diagram first to be able to undo it.`;
+      case 'catalog':
+        return handing
+          ? 'It cannot be undone, because it removes the catalog in use: open a diagram first to be able to undo it.'
+          : `${undone('view')} If the version has neither the catalog in use nor one of the model's diagrams, it cannot be undone.`;
+      default:
+        return !handing && (viewManager.getView?.(pane.viewIri ?? '') || holds(pane))
+          ? undone('diagram')
+          : 'It cannot be undone, because no view is open.';
+    }
   };
   const handOver = (handing: HandOver): void => {
     if (handing.to === 'use') usePane(handing.tab);
@@ -4346,9 +4355,6 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // Not on a tab whose steps are about to go: undo would seem to have it until they do.
     if (!recordsStep(handing)) {
       apply();
-      // A catalog in use keeps steps of its own (Req 12.6), made on the model before this change, which none records:
-      // undo would take them back across it. They go with it, as a diagram's go when another view opens in its tab.
-      if (pane.kind === 'catalog') (stackOf(pane) as { clear(): void } | undefined)?.clear();
       return false;
     }
     return diagramCanvas.recordChange(apply);
@@ -4692,7 +4698,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const { id } = (e as CustomEvent<HistoryRestoreDetail>).detail;
     const commit = historyPanel.commits.find((c) => c.id === id);
     if (!commit) return;
-    // Recorded where it can be undone: on a diagram the checkpoint has too (VT-DD-8) — and said so before it is asked.
+    // Recorded where it can be undone: on a diagram or a catalog the checkpoint has too (VT-DD-8, Req 12.6) — and said
+    // so before it is asked.
     const restored = viewsIn(commit.triples);
     const keeps = (viewIri: string): boolean => restored.has(viewIri);
     const undo = undoSaid('the restore', handOverFor(keeps));

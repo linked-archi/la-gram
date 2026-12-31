@@ -129,7 +129,7 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
     };
     changing = true;
     try {
-      // Recorded where it can be undone: on a diagram the change leaves in the model (VT-DD-8).
+      // Recorded where it can be undone: on a diagram or a catalog the change leaves in the model (VT-DD-8, Req 12.6).
       if (!ui.recordWholeChange({ removed, added }, apply)) eventBus.emit('model-changed', { origin: 'git' });
       eventBus.emit('views-changed', {});
     } finally {
@@ -336,7 +336,8 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
     entry.everPicked.add(side);
     render();
   };
-  // `model-changed` follows every step that a diagram does, undoes or redoes, and every edit that is no step.
+  // `model-changed` follows every step that a diagram or a catalog does, undoes or redoes, and every edit that is no
+  // step.
   const onChanged: ModelEventHandler = () => {
     if (changing || !shown) return;
     // Every conflict is read, and not only up to the first that changed.
