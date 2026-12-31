@@ -13,6 +13,7 @@ import type { RdfDiff } from '@linked.archi/kernel/rdf-engine/observable-store.j
 import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { deleteOverlayChange, newOverlayChange, overlaysOf, renameOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
 import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { EditProvenance, PROVENANCE_TERMS } from '@linked.archi/kernel/model-manager/provenance.js';
 import { Relay, missingReferences, sayCollision, type RelayClient } from './relay.js';
 
 const { namedNode, literal, quad, defaultGraph } = DataFactory;
@@ -919,6 +920,86 @@ describe('two edits of the same thing made at the same moment', () => {
       const lost = [...w.a.reports, ...w.b.reports].flatMap((report) => report.collisions).filter((c) => c.lost === 'own');
       expect(lost, way.said).toEqual([]);
     }
+  });
+});
+
+// la-gram writes the date of an edit on the diagram or the element that the edit changed. Two people who change different
+// things of one diagram therefore write two dates on it, of which the room keeps the later one. No change is lost with
+// the other date.
+describe('two edits with a date each, made at the same moment', () => {
+  const NOTE = 'http://www.w3.org/2004/02/skos/core#note';
+  const EARLIER = '2026-01-01T12:00:00Z';
+  const LATER = '2026-01-01T12:00:05Z';
+
+  /** Has a client date its edits as la-gram does, each with the time `at`. */
+  function dateEdits(c: RelayClient, person: string, at: string): void {
+    const provenance = new EditProvenance(c.store, {
+      software: { iri: 'https://example.org/program', name: 'Program' },
+      modelIri: () => MODEL,
+      namespace: () => 'https://example.org/m/',
+      editor: () => ({ name: person }),
+      now: () => new Date(at),
+    });
+    c.store.setStamper((diff) => provenance.stamp(diff));
+  }
+
+  /** Returns the dates that a client's model has for the last edit of a diagram or an element. */
+  const datesOf = (c: RelayClient, iri: string) =>
+    [IRI.dctermsModified, PROVENANCE_TERMS.generatedAtTime].flatMap((date) => c.store.getQuads(nn(iri), nn(date)).map((q) => q.object.value));
+
+  describe.each([
+    { first: 'A', earlier: 'A' },
+    { first: 'A', earlier: 'B' },
+    { first: 'B', earlier: 'A' },
+    { first: 'B', earlier: 'B' },
+  ] as const)('when the server takes the edit of $first first and the edit of $earlier has the earlier date', ({ first, earlier }) => {
+    /** Makes the two edits, passes them on, and returns the world in which both clients have the same model. */
+    function collide(editOfA: (w: World) => void, editOfB: (w: World) => void): World {
+      const w = world(5, 9);
+      dateEdits(w.a, 'Ana', earlier === 'A' ? EARLIER : LATER);
+      dateEdits(w.b, 'Ben', earlier === 'B' ? EARLIER : LATER);
+      change(w.a, () => editOfA(w));
+      change(w.b, () => editOfB(w));
+      deliver(w, first === 'A' ? w.a : w.b);
+      expect(w.b.keys()).toEqual(w.a.keys());
+      return w;
+    }
+
+    it('keeps the moves of two boxes of one diagram, with the later date, and tells nobody', () => {
+      const w = collide(
+        (w) => w.a.views.updateNodeBounds(w.overview, w.billing, { x: 100, y: 300, ...SIZE }),
+        (w) => w.b.views.updateNodeBounds(w.overview, w.portal, { x: 400, y: 500, ...SIZE }),
+      );
+
+      expect([w.billing, w.portal].map((iri) => w.a.views.getNode(w.overview, iri)?.bounds.y)).toEqual([300, 500]);
+      expect(datesOf(w.a, w.overview)).toEqual([LATER, LATER]);
+      expect([reportsOf(w.a), reportsOf(w.b)]).toEqual([[], []]);
+    });
+
+    it('keeps a new name and a note of one element, with the later date, and tells nobody', () => {
+      const w = collide(
+        (w) => w.a.elements.updateProperty(w.billing, IRI.prefLabel, named('Invoicing')),
+        (w) => w.b.elements.updateProperty(w.billing, NOTE, named('Ask for the costs')),
+      );
+
+      expect(nameOf(w.a, w.billing)).toBe('Invoicing');
+      expect(w.a.store.getQuads(nn(w.billing), nn(NOTE)).map((q) => q.object.value)).toEqual(['Ask for the costs']);
+      expect(datesOf(w.a, w.billing)).toEqual([LATER, LATER]);
+      expect([reportsOf(w.a), reportsOf(w.b)]).toEqual([[], []]);
+    });
+
+    it('keeps one of two names whatever their dates, and tells nobody whose name is kept that it was lost', () => {
+      const w = collide(
+        (w) => w.a.elements.updateProperty(w.billing, IRI.prefLabel, named('Accounts')),
+        (w) => w.b.elements.updateProperty(w.billing, IRI.prefLabel, named('Invoicing')),
+      );
+
+      // Of two names every client keeps the one that sorts last, which is B's here. A is told only if A's client
+      // settles, and it does when the server takes the edit of B first.
+      expect(nameOf(w.a, w.billing)).toBe('Invoicing');
+      expect(reportsOf(w.b)).toEqual([]);
+      expect(reportsOf(w.a)).toEqual(first === 'B' ? [['own overwritten concept "Invoicing", renamed, kept renamed']] : []);
+    });
   });
 });
 
