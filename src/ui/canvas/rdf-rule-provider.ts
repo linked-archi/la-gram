@@ -145,13 +145,31 @@ export class RdfRuleProvider {
    * Why {@link canConnect} refuses the pair while a type is required: that type,
    * and the types the pair does permit. `undefined` when no type is required or
    * the pair permits it.
+   *
+   * @param required The type to ask about. By default, the type picked in the palette.
    */
-  refusal(sourceTypeIri: string, targetTypeIri: string): RelationshipRefusal | undefined {
-    const required = this.preferredTypeIri;
+  refusal(sourceTypeIri: string, targetTypeIri: string, required = this.preferredTypeIri): RelationshipRefusal | undefined {
     if (!required) return undefined;
     const permitted = this.relationshipManager.getValidRelationships(sourceTypeIri, targetTypeIri);
     if (permitted.some((candidate) => candidate.iri === required)) return undefined;
     return { typeIri: required, permitted };
+  }
+
+  /**
+   * Returns why a relationship of the type `typeIri` may not be moved to new ends: its type, and the types that the
+   * new ends do permit. Returns `undefined` if the new ends permit its type (Req 4.10).
+   *
+   * Also returns `undefined` if the ends that the relationship has now do not permit its type either. That is the case
+   * for a relationship that a file brought with ends the metamodel does not permit, and for a type that the metamodel
+   * does not know. Such a relationship can be moved wherever any relationship is permitted, as before, so that it can
+   * still be put right.
+   *
+   * @param from The types of the source and the target that the relationship has now.
+   * @param to The types of the source and the target that it would get.
+   */
+  moveRefusal(typeIri: string, from: readonly [string, string], to: readonly [string, string]): RelationshipRefusal | undefined {
+    if (this.refusal(from[0], from[1], typeIri)) return undefined;
+    return this.refusal(to[0], to[1], typeIri);
   }
 
   /**
@@ -303,6 +321,11 @@ export class RdfRules extends RuleProvider {
    * Allow moving an end of a connection onto what the metamodel permits it to
    * join — as for drawing one ({@link checkConnect}), but never undecided.
    *
+   * A relationship keeps its type when an end is moved. So its end goes only
+   * where the metamodel permits a relationship of that type, as a type that is
+   * picked in the palette is drawn only where the metamodel permits it
+   * (Req 4.10).
+   *
    * Both ends are always known here: `BendpointMove` asks with the connection's
    * own ends, and mid-drag with whatever is under the pointer — the diagram root
    * over empty canvas. The root has no type, and `checkConnect`'s "cannot decide
@@ -320,7 +343,16 @@ export class RdfRules extends RuleProvider {
     // ends on one of them, could not be drawn any more, in any diagram.
     const iri = context.connection?.businessObject?.iri;
     if (iri && (endsOnRelationship(context.source, iri) || endsOnRelationship(context.target, iri))) return false;
-    return this.checkConnect(context) || false;
+    const allowed = this.checkConnect(context) || false;
+    if (!allowed || connector) return allowed;
+    // A relationship keeps its type when an end is moved, so the new ends have to permit that type. It is not enough
+    // that they permit some type: an Access moved from a data object to a role would stay an Access (Req 4.10).
+    if (reconnectRefusal(this.rdfRules, context.connection, context.source, context.target)) return false;
+    // After a refusal, diagram-js asks whether the relationship may be turned round instead (`BendpointMove`). That
+    // stays as it was before the check above: only where no relationship at all is permitted the way the end was
+    // dragged. Otherwise the check would turn relationships round that used to be moved.
+    if (isTurned(context) && this.checkConnect({ ...context, source: context.target, target: context.source })) return false;
+    return allowed;
   }
 
   /**
@@ -386,6 +418,45 @@ export class RdfRules extends RuleProvider {
     // that into a refusal.
     return allowed === undefined ? true : !!allowed;
   }
+}
+
+/** The part of a line, or of what a line ends at, that {@link reconnectRefusal} reads. */
+interface TypedEnd {
+  businessObject?: { typeIri?: string };
+  source?: TypedEnd;
+  target?: TypedEnd;
+}
+
+/** A relationship type that the ends asked about do not permit, with the types of those ends. */
+export interface ReconnectRefusal {
+  refusal: RelationshipRefusal;
+  sourceTypeIri: string;
+  targetTypeIri: string;
+}
+
+/**
+ * Returns why the relationship of `line` may not get `source` and `target` as its ends, or `undefined` if it may
+ * ({@link RdfRuleProvider.moveRefusal}). Also returns `undefined` if the type of the relationship or of an end is not
+ * known, as it is for a figure and for the diagram itself.
+ */
+export function reconnectRefusal(
+  rules: RdfRuleProvider,
+  line: TypedEnd | undefined,
+  source: TypedEnd | undefined,
+  target: TypedEnd | undefined,
+): ReconnectRefusal | undefined {
+  const typeIri = line?.businessObject?.typeIri;
+  // The types of the ends that the line has now, and the types of the ends that it would get.
+  const [presentSource, presentTarget, sourceTypeIri, targetTypeIri] = [line?.source, line?.target, source, target].map((end) => end?.businessObject?.typeIri);
+  if (!typeIri || !presentSource || !presentTarget || !sourceTypeIri || !targetTypeIri) return undefined;
+  const refusal = rules.moveRefusal(typeIri, [presentSource, presentTarget], [sourceTypeIri, targetTypeIri]);
+  return refusal && { refusal, sourceTypeIri, targetTypeIri };
+}
+
+/** Whether a reconnection is asked about with the line turned round: its present source as its target, or the reverse. */
+function isTurned({ connection, source, target }: ConnectContext): boolean {
+  if (!connection?.source || connection.source === connection.target) return false;
+  return target === connection.source || source === connection.target;
 }
 
 /**

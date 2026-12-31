@@ -272,3 +272,114 @@ describe('annotations: nested only in an annotation of their overlay (AL-2)', ()
     expect(allowed('connection.reconnect', { connection: connector, source: annotation, target: otherOverlay })).toBe(false);
   });
 });
+
+describe('an end of a relationship’s line moved onto another element (Req 4.10)', () => {
+  const T = 'urn:t#';
+  /** The relationship types that the metamodel permits from one element type to another, the best first. */
+  const PERMITTED: Record<string, string[]> = {
+    'App>Data': ['Access', 'Association'],
+    'App>Role': ['Assignment', 'Association'],
+    'App>Service': ['Realization'],
+    'Service>App': ['Serving'],
+    // An application realizes no node, but a node realizes an application.
+    'App>Node': ['Association'],
+    'Node>App': ['Realization', 'Association'],
+    // Nothing at all is permitted from an application to a device.
+    'Device>App': ['Realization'],
+    'Path>App': ['Serving'],
+  };
+  const root = {};
+  const element = (name: string, type = name) => ({ width: 120, height: 55, parent: root, businessObject: { iri: `https://example.org/element/${name}`, typeIri: T + type, kind: 'element' } });
+  const [app, data, otherData, role, otherRole, service, node, device, path] = [
+    element('App'),
+    element('Data'),
+    element('OtherData', 'Data'),
+    element('Role'),
+    element('OtherRole', 'Role'),
+    element('Service'),
+    element('Node'),
+    element('Device'),
+    element('Path'),
+  ];
+  /** The line of a relationship of this type between two elements. */
+  const line = (type: string, source: object, target: object) => ({
+    waypoints: [],
+    parent: root,
+    source,
+    target,
+    businessObject: { iri: 'https://example.org/relationship/r', typeIri: T + type, kind: 'relationship' },
+  });
+
+  const rules = () => {
+    const eventBus = new EventBus();
+    const provider = new RdfRuleProvider({
+      getValidRelationships: vi.fn((source: string, target: string) =>
+        (PERMITTED[`${source.slice(T.length)}>${target.slice(T.length)}`] ?? []).map((name) => ({ iri: T + name, label: name, domainTypes: [], rangeTypes: [] })),
+      ),
+      createRelationship: vi.fn(),
+      deleteRelationship: vi.fn(),
+    });
+    new RdfRules(eventBus, provider);
+    const allowed = (context: unknown) => eventBus.fire('commandStack.connection.reconnect.canExecute', { command: 'connection.reconnect', context });
+    return { allowed, provider };
+  };
+
+  it('is refused where the relationship’s type is not permitted, although another type is', () => {
+    const { allowed, provider } = rules();
+    const access = line('Access', app, data);
+    expect(allowed({ connection: access, source: app, target: role })).toBe(false);
+    expect(provider.moveRefusal(`${T}Access`, [`${T}App`, `${T}Data`], [`${T}App`, `${T}Role`])).toEqual({
+      typeIri: `${T}Access`,
+      permitted: [expect.objectContaining({ iri: `${T}Assignment` }), expect.objectContaining({ iri: `${T}Association` })],
+    });
+    // Its start is held to the same rule: no access goes from a role to a data object.
+    expect(allowed({ connection: access, source: role, target: data })).toBe(false);
+  });
+
+  it('is allowed where the relationship’s type is permitted, and at the ends that the line has', () => {
+    const { allowed, provider } = rules();
+    const access = line('Access', app, data);
+    expect(allowed({ connection: access, source: app, target: otherData })).toBeTruthy();
+    expect(allowed({ connection: access, source: app, target: data })).toBeTruthy();
+    expect(provider.moveRefusal(`${T}Access`, [`${T}App`, `${T}Data`], [`${T}App`, `${T}Data`])).toBeUndefined();
+    // A type picked in the palette for the next relationship plays no part in what the line's own type is asked.
+    provider.setPreferredType(`${T}Assignment`);
+    expect(provider.moveRefusal(`${T}Access`, [`${T}App`, `${T}Data`], [`${T}App`, `${T}Data`])).toBeUndefined();
+  });
+
+  it('is judged as before for a relationship that its own ends do not permit, so that it can be put right', () => {
+    const { allowed } = rules();
+    // An access from an application to a role, as a file can bring it.
+    const wrong = line('Access', app, role);
+    expect(allowed({ connection: wrong, source: app, target: otherRole })).toBeTruthy();
+    expect(allowed({ connection: wrong, source: app, target: data })).toBeTruthy();
+  });
+
+  it('is judged as before for a relationship of a type that the metamodel does not know', () => {
+    const { allowed } = rules();
+    const own = line('OwnType', app, data);
+    expect(allowed({ connection: own, source: app, target: role })).toBeTruthy();
+  });
+
+  it('does not turn the relationship round where it used to be moved', () => {
+    const { allowed } = rules();
+    const realization = line('Realization', app, service);
+    // The end at the service is dragged onto the node. diagram-js asks about the line as it is, and then turned round.
+    expect(allowed({ connection: realization, source: app, target: node })).toBe(false);
+    expect(allowed({ connection: realization, source: node, target: app })).toBe(false);
+    // The same for a start. A node realizes the application, and the start at the node is dragged onto the service.
+    const fromNode = line('Realization', node, app);
+    expect(allowed({ connection: fromNode, source: service, target: app })).toBe(false);
+    expect(allowed({ connection: fromNode, source: app, target: service })).toBe(false);
+  });
+
+  it('turns the relationship round, as before, where nothing is permitted the way it was dragged, but only if its type is permitted that way round', () => {
+    const { allowed } = rules();
+    const realization = line('Realization', app, service);
+    expect(allowed({ connection: realization, source: app, target: device })).toBe(false);
+    expect(allowed({ connection: realization, source: device, target: app })).toBeTruthy();
+    // A path serves an application, and realizes none.
+    expect(allowed({ connection: realization, source: app, target: path })).toBe(false);
+    expect(allowed({ connection: realization, source: path, target: app })).toBe(false);
+  });
+});

@@ -888,3 +888,80 @@ describe('deleting a drawn connection', () => {
     expect(f.canvas.getRelationships().size).toBe(0);
   });
 });
+
+describe('an end of a relationship’s line dragged onto another element (Req 4.10)', () => {
+  const DATA = 'https://example.org/model/data';
+  const OTHER_ROLE = 'https://example.org/model/other-role';
+  /** Serving and Association from the actor to a role. To a data object and to an Association, Association only. */
+  const candidates = (_source: string, target: string): RelationshipTypeInfo[] =>
+    palette().relationshipTypes.filter((type) => (target !== DATA_OBJECT && target !== ASSOCIATION) || type.iri === ASSOCIATION);
+
+  interface Line {
+    waypoints: unknown[];
+    target: unknown;
+    businessObject: { typeIri: string };
+  }
+  interface Registry {
+    get(id: string): unknown;
+    getGraphics(element: unknown): unknown;
+    filter(test: (element: { waypoints?: unknown }) => boolean): Line[];
+  }
+
+  /** A Serving drawn from the actor to the role, with a data object and a second role to drag its end onto. */
+  const drawn = () => {
+    const notices: string[] = [];
+    const f = fixture({ candidates, overrides: { onNotice: (message) => notices.push(message) } });
+    completeConnect(f.canvas);
+    service<{ close(): void }>(f.canvas, 'popupMenu').close();
+    f.canvas.addElement(DATA, DATA_OBJECT, { x: 400, y: 300, width: 120, height: 55 });
+    f.canvas.addElement(OTHER_ROLE, BUSINESS_ROLE, { x: 0, y: 300, width: 120, height: 55 });
+    const registry = service<Registry>(f.canvas, 'elementRegistry');
+    const [line] = registry.filter((element) => Boolean(element.waypoints));
+    expect(line!.businessObject.typeIri).toBe(SERVING);
+    return { ...f, notices, registry, line: line! };
+  };
+
+  /** Drags the end of the line at its target onto the element `iri`, or onto the line `iri`, and lets go there. */
+  const dragEndOnto = ({ canvas, registry, line }: ReturnType<typeof drawn>, iri: string | Line): void => {
+    const dragging = service<Dragging>(canvas, 'dragging');
+    dragging.setOptions({ manual: true });
+    const onto = typeof iri === 'string' ? registry.get(iri) : iri;
+    const bendpointMove = service<{ start(event: unknown, connection: unknown, index: number): void }>(canvas, 'bendpointMove');
+    bendpointMove.start(canvasEvent(canvas, 400, 27, 'mousedown'), line, line.waypoints.length - 1);
+    dragging.move(canvasEvent(canvas, 300, 150));
+    dragging.hover({ element: onto, gfx: registry.getGraphics(onto) });
+    dragging.move(canvasEvent(canvas, 310, 160));
+    dragging.end();
+  };
+
+  it('stays where it was on an element that its type is not permitted for, and la-gram says why', () => {
+    const f = drawn();
+    dragEndOnto(f, DATA);
+    expect(f.line.target).toBe(f.registry.get(TGT));
+    expect(f.notices).toEqual(['Serving is not permitted from Business Actor to Data Object. Permitted: Association.']);
+  });
+
+  it('moves onto an element that its type is permitted for, and nothing is said', () => {
+    const f = drawn();
+    dragEndOnto(f, OTHER_ROLE);
+    expect(f.line.target).toBe(f.registry.get(OTHER_ROLE));
+    expect(f.notices).toEqual([]);
+  });
+
+  it('stays where it was on the element that the line starts from, and la-gram says why', () => {
+    const f = drawn();
+    dragEndOnto(f, SRC);
+    expect(f.line.target).toBe(f.registry.get(TGT));
+    expect(f.notices).toEqual(['A relationship cannot go from an element to itself.']);
+  });
+
+  it('stays where it was on a line that its type may not end on, and nothing is said, as for a new line', () => {
+    const f = drawn();
+    const modeling = service<{ connect(source: unknown, target: unknown): Line }>(f.canvas, 'modeling');
+    const association = modeling.connect(f.registry.get(OTHER_ROLE), f.registry.get(DATA));
+    expect(association.businessObject.typeIri).toBe(ASSOCIATION);
+    dragEndOnto(f, association);
+    expect(f.line.target).toBe(f.registry.get(TGT));
+    expect(f.notices).toEqual([]);
+  });
+});

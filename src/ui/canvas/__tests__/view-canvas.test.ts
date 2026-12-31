@@ -1365,6 +1365,8 @@ describe('the lines of a relationship that is reconnected', () => {
   it('cannot be a new end of the relationship, nor can a line that ends on one of them', () => {
     const s = scene();
     const { f, a, c, relationship, link } = s;
+    // An Association may end on a relationship, so its type refuses none of the lines below.
+    f.canvas.retypeRelationship(relationship, `${AM4}Association`);
     const second = drawAgain(s);
     const associate = (sourceIri: string, targetIri: string) => {
       const iri = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Association`, sourceIri, targetIri }).iri;
@@ -1377,6 +1379,22 @@ describe('the lines of a relationship that is reconnected', () => {
     expect([lineOf(f, second), lineOf(f, onOneOfThem)].map(allowed)).toEqual([false, false]);
     expect(allowed(lineOf(f, elsewhere))).toBeTruthy();
     expect(allowed(shapeAt(f, '400,400'))).toBeTruthy();
+  });
+
+  it('can be moved onto the line of another relationship only if their relationship’s type may end on a relationship (Req 4.10)', () => {
+    const { f, a, c, relationship, link } = scene();
+    const other = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Association`, sourceIri: c, targetIri: a }).iri;
+    const elsewhere = f.views.addRelationshipToView(f.viewIri, other)!;
+    const rules = f.service<{ allowed(action: string, context: unknown): unknown }>('rules');
+    const allowedAs = (typeIri: string) => {
+      f.canvas.retypeRelationship(relationship, typeIri);
+      f.canvas.syncFromStore();
+      const line = lineOf(f, link);
+      expect((line.businessObject as { typeIri?: string }).typeIri).toBe(typeIri);
+      return Boolean(rules.allowed('connection.reconnect', { connection: line, source: line.source, target: lineOf(f, elsewhere) }));
+    };
+    // ArchiMate permits an Association from an element to a relationship, and no Serving.
+    expect(['Serving', 'Association', 'Flow', 'DirectedAssociation'].map((type) => allowedAs(`${AM4}${type}`))).toEqual([false, true, false, true]);
   });
 
   it.each(['400,100', '700,100'])('keep the end that is not moved at its placement, of an element placed twice: %s', (at) => {
