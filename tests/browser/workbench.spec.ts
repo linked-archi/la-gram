@@ -7931,6 +7931,64 @@ describe('the views at once', () => {
     findings.push('views at once: a relationship reconnected in one diagram drawn at its new element in the other; one undo takes both back: ok');
   }, 120_000);
 
+  it('keeps an end of a relationship off an element that its type is not permitted for, and says why (Req 4.10)', async () => {
+    const { session, page } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    // Billing has an access to Invoices. ArchiMate permits an access to a data object, and none to a role.
+    const iris = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const { elementManager, relationshipManager, viewManager, eventBus } = app.components;
+      const [m, main] = [app.session.modelIri, app.session.activeViewIri];
+      const types = ['ApplicationComponent', 'DataObject', 'Role', 'DataObject'];
+      const made = ['Billing', 'Invoices', 'Clerk', 'Receipts'].map((label, i) => elementManager.createElement(AM4 + types[i], m, { label }).value as string);
+      const relationship = relationshipManager.createQualifiedRelationship({ typeIri: AM4 + 'Access', sourceIri: made[0], targetIri: made[1], modelIri: m }).iri;
+      const at = [[60, 80], [300, 80], [300, 300], [60, 300]];
+      made.forEach((iri, i) => viewManager.addElementToView(main, iri, { x: at[i]![0], y: at[i]![1], width: 120, height: 55 }));
+      viewManager.addRelationshipToView(main, relationship, [{ x: 180, y: 107 }, { x: 300, y: 107 }]);
+      eventBus.emit('model-changed', { origin: 'test' });
+      return { relationship: relationship as string, invoices: made[1]!, clerk: made[2]!, receipts: made[3]! };
+    });
+    const line = page.locator(`.djs-connection[data-element-id="${iris.relationship}"]`);
+    await line.waitFor({ state: 'attached' });
+    const targetOf = () => page.evaluate((iri) => (window as any).__LA_GRAM_APP__.components.relationshipManager.getRelationship(iri)?.targetIri as string, iris.relationship);
+    const box = async (iri: string) => (await page.locator(`.djs-shape[data-element-id="${iri}"] .djs-visual`).boundingBox())!;
+    const selected = async () => ((await line.getAttribute('class')) ?? '').includes('selected');
+    /** Selects the line, and drags the end that it has at the element `from` onto the middle of the element `to`. */
+    const dragEnd = async (from: string, to: string): Promise<void> => {
+      const [here, there] = [await box(from), await box(to)];
+      // The line comes to `from` from the left or from above, at the middle of that side.
+      const end = from === iris.invoices ? { x: here.x, y: here.y + here.height / 2 } : { x: here.x + here.width / 2, y: here.y };
+      const near = from === iris.invoices ? { x: end.x - 40, y: end.y } : { x: end.x, y: end.y - 40 };
+      // After an end is refused, the line is still selected, with its handles.
+      if (!(await selected())) await page.mouse.click(near.x, near.y);
+      await until(selected, 'the line selected');
+      await page.mouse.move(end.x, end.y);
+      await page.mouse.down();
+      await page.mouse.move((end.x + there.x + there.width / 2) / 2, (end.y + there.y + there.height / 2) / 2, { steps: 6 });
+      await page.mouse.move(there.x + there.width / 2, there.y + there.height / 2, { steps: 8 });
+      await page.mouse.up();
+      // diagram-js ignores a click that follows the end of a drag by less than 400 ms.
+      await page.waitForTimeout(450);
+    };
+
+    // Onto the role: the end stays at Invoices, and la-gram says why.
+    await dragEnd(iris.invoices, iris.clerk);
+    const said = page.locator('.la-toast.warning .la-toast-text', { hasText: 'Access is not permitted from Application Component to Role.' });
+    await said.first().waitFor({ state: 'visible' });
+    expect(await said.first().innerText()).toBe(
+      'Access is not permitted from Application Component to Role. Permitted: Assignment, Serving, Triggering, Flow, Association, Directed Association.',
+    );
+    expect(await targetOf()).toBe(iris.invoices);
+    await session.screenshot('workbench-end-refused-for-its-type');
+
+    // Onto the other data object: the relationship is moved.
+    await dragEnd(iris.invoices, iris.receipts);
+    await until(async () => (await targetOf()) === iris.receipts, 'the access moved to the other data object');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('a relationship’s end: refused on an element that its type is not permitted for, with the reason said; moved onto one that it is permitted for: ok');
+  }, 120_000);
+
   it('carries a drag into the pane it reaches: a palette entry, a tree row and what is moved placed in its view; moved back, moved (Req 24.10)', async () => {
     const { session, page } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });

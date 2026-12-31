@@ -778,6 +778,14 @@ their bends. A line of right angles keeps its right angles, as when an element m
 aimed at the two elements' centres again. A diagram that does not show the element you dragged the end onto
 loses the relationship's line.
 
+The relationship keeps its type, so an end goes only onto an element that the metamodel permits this type for. Let
+go on another element, the end stays where it was, and a message says which types are permitted there. An Access
+from an Application Component to a Data Object, dragged onto a Role: *Access is not permitted from Application
+Component to Role. Permitted: Assignment, Serving, Triggering, Flow, Association, Directed Association.* To connect
+that element, [change the relationship's type](#change-relationship-type) first, or draw a new relationship. A
+relationship that the metamodel does not permit between the ends it has now, such as one that a file brought, can
+still be moved wherever any relationship is permitted, so that you can put it right.
+
 A line under the pointer is shown by a light band along it, and a selected line by a blue one, with its handles:
 its ends, its bendpoints and the middle of each segment. The band follows the line, diagonal or bent, and never
 boxes it in. A line marked for another reason shows the same band in that colour: another line of a relationship

@@ -160,7 +160,14 @@ import {
   type RenderOptions,
 } from './rdf-renderer.js';
 import { MOVE_LINK_LABEL_COMMAND, rdfLinkLabelModule, type LabelledLine, type LinkLabelWriter } from './rdf-link-label.js';
-import { RdfRuleProvider, isSelfRelationship, rdfRulesModule, type RelationshipRefusal, type RdfConnectionAttrs } from './rdf-rule-provider.js';
+import {
+  RdfRuleProvider,
+  isSelfRelationship,
+  rdfRulesModule,
+  reconnectRefusal,
+  type RelationshipRefusal,
+  type RdfConnectionAttrs,
+} from './rdf-rule-provider.js';
 import { humanize } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import {
   appearanceOrNone,
@@ -824,6 +831,17 @@ interface RefusedConnectContext {
   canExecute?: unknown;
   start?: DjsShape;
   hover?: DjsShape;
+}
+
+/** What `BendpointMove` holds when the drag of a line's end, or of one of its bends, ends. */
+interface MovedEndContext {
+  /** `reconnectStart` or `reconnectEnd` for an end, and `updateWaypoints` for a bend. */
+  type?: string;
+  /** False, or nothing, if the rules refuse the place where the end was let go. */
+  allowed?: unknown;
+  connection?: DjsShape;
+  /** The element under the pointer. */
+  hover?: DjsShape | null;
 }
 
 /** A type's name from its IRI, when the palette has none: `ApplicationComponent` → `Application Component`. */
@@ -7507,6 +7525,25 @@ export class DiagramCanvas {
       if (!sourceType || !targetType || context.hover?.waypoints) return;
       const refusal = this.ruleProvider.refusal(sourceType, targetType);
       if (refusal) this.onNotice?.(this.refusalMessage(refusal, sourceType, targetType), 'warning');
+    });
+
+    // An end of a relationship's line let go where the rules refuse it stays where it was. Say why, in the words used
+    // for a type picked in the palette: the relationship keeps its type, and the new ends do not permit it (Req 4.10).
+    // Nothing is said for an end let go on a line, as for a new line that is let go on one. Ahead of `BendpointMove`'s
+    // own handler, which only ends the drag.
+    djs.on('bendpoint.move.end', 1500, (event: { context?: MovedEndContext }) => {
+      const context = event.context;
+      const line = context?.connection;
+      const hover = context?.hover;
+      if (!line || !hover || hover.waypoints || context.allowed || line.businessObject?.kind !== 'relationship') return;
+      if (context.type !== 'reconnectStart' && context.type !== 'reconnectEnd') return;
+      const [source, target] = context.type === 'reconnectStart' ? [hover, line.target] : [line.source, hover];
+      if (isSelfRelationship(source, target)) {
+        this.onNotice?.('A relationship cannot go from an element to itself.', 'warning');
+        return;
+      }
+      const refused = reconnectRefusal(this.ruleProvider, line, source, target);
+      if (refused) this.onNotice?.(this.refusalMessage(refused.refusal, refused.sourceTypeIri, refused.targetTypeIri), 'warning');
     });
 
     // A relationship drawn with no type chosen is the best-ranked one; where the pair permits more than one
