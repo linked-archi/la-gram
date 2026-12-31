@@ -541,7 +541,7 @@ on a package npm has, so create each first, by staging the alpha's file by hand.
 download the artifact `embedded` (*Actions*, the run, *Artifacts*; or `gh run download <run-id> --name
 embedded`). Stage both from an npm session signed in as a maintainer of `@linked.archi`: staging a package
 npm does not have yet creates it, with a public placeholder version, `0.0.0-stage`. Then approve the staged
-alpha on npm, under `next`, or reject it; the package exists either way.
+alpha on npm, under `next`. Do not reject it: rejecting a package's only version removes the package from npm.
 
 ```bash
 npm stage publish ./linked.archi-la-gram-canvas-0.6.0-alpha.tgz --access public --tag next
@@ -552,24 +552,36 @@ Then, just before the release, set up each package's trusted publisher as la-gra
 environment `production` in place of `la-gram-git`.
 
 For the room client and the room server, before their first release, with la-gram 0.7.0, the same: create each
-package by staging it once by hand, from the artifacts `embedded` and `rooms-server` of the last run on `main`:
+package by staging a file by hand and approving it. The file's version has to be one that no release will use,
+because npm takes a version number only once, and a staged version that waits holds its number as a published one
+does. The client's file from the last run on `main` is an alpha's, so it will do. The server's version on `main`
+is the release's own, so pack the server with an alpha's version:
 
 ```bash
 gh run download <run-id> --name embedded
-gh run download <run-id> --name rooms-server
 npm stage publish ./linked.archi-rooms-client-0.7.0-alpha.tgz --access public --tag next
-npm stage publish ./linked.archi-rooms-server-0.1.0.tgz --access public --tag next
+(cd packages/rooms-server && npm version 0.1.0-alpha.1 --no-git-tag-version)
+npm run build:rooms-server && (cd packages/rooms-server && npm pack)
+npm stage publish packages/rooms-server/linked.archi-rooms-server-0.1.0-alpha.1.tgz --access public --tag next
+git restore packages/rooms-server/package.json
 ```
 
-**Reject the staged server on npm; do not approve it.** Its version, `0.1.0`, is the one the workflow is to
-release, and npm publishes a version only once. A rejected version can be staged again
-([npm stage](https://docs.npmjs.com/cli/v11/commands/npm-stage/)). The client's file is an alpha, so it can be
-approved, under `next`, or rejected. Either way the packages exist.
+**Approve both on npm, under `next`, and reject neither.** Two things go wrong otherwise:
+
+- **The server's own `0.1.0` staged by hand.** While it waits, the workflow cannot stage the release. npm answers
+  `409 Conflict` and `Cannot stage previously published version "0.1.0".`
+- **A package's only version rejected.** npm removes the package, and its trusted publisher with it. The
+  workflow's job then fails with `ENEEDAUTH`, and its message says nothing of the package:
+  `This command requires you to be logged in to https://registry.npmjs.org/`. Stage a file by hand again, approve
+  it, set up the trusted publisher again, and re-run the failed jobs.
+
+(Both happened on 2026-12-31. The packages were made again that day with `rooms-server` `0.1.0-alpha.1` and
+`rooms-client` `0.7.0-alpha.2`, and the workflow then staged `0.1.0`.)
 
 Then, just before the releases, set up both trusted publishers as la-gram-git's above: the client's with the
-environment `production`, the server's with the environment `rooms-server`. After the server's first image, make
-it public as la-gram-git's, and check it with `DOCKER_CONFIG="$(mktemp -d)" docker pull
-ghcr.io/linked-archi/rooms-server:0`.
+environment `production`, the server's with the environment `rooms-server`. After the server's first image, check
+that it is public with `DOCKER_CONFIG="$(mktemp -d)" docker pull ghcr.io/linked-archi/rooms-server:0`, and make it
+public as la-gram-git's if it is not. (0.1.0's image was public at once, on 2026-12-31.)
 
 ## Each release
 
