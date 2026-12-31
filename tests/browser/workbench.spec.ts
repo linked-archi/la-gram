@@ -6038,6 +6038,65 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     findings.push('annotations: ?annotations=off or the saved choice off → never drawn at the start; deployment off → notice shown, a user can switch it on; deployment unavailable → no switch, no notice: ok');
   }, 90_000);
 
+  it('a hidden line of an overlay, copied with its two ends and pasted in another window that has the Annotations module off, is not drawn there; it stays an annotation, and is drawn when annotations are shown (Req 3.50)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const ids = await annotate(page);
+    // Add a note to the diagram, and a line from the note to Portal that is an annotation.
+    const note = await page.evaluate(({ portalNode, overlay }) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const [views, v] = [app.components.viewManager, app.session.activeViewIri];
+      const added = views.addFigure(v, { kind: 'note', text: 'Settled in 2026', bounds: { x: 100, y: 320, width: 140, height: 50 } });
+      views.addConnector(v, { sourceNodeIri: added, targetNodeIri: portalNode }, undefined, undefined, overlay);
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return added as string;
+    }, ids);
+    const shape = (on: Page, iri: string) => on.locator(`.djs-shape[data-element-id="${iri}"]`);
+    const linesDrawn = (on: Page) => on.locator('.djs-container .djs-connection').count();
+    const annotationsSwitch = (on: Page) => on.locator('canvas-toolbar button[data-switch="annotations"]');
+    await until(async () => (await linesDrawn(page)) === 1, 'the line drawn');
+
+    // Hide the annotations with the switch on the toolbar. Then select the note and Portal, and copy them.
+    await annotationsSwitch(page).click();
+    await until(async () => (await linesDrawn(page)) === 0, 'the line hidden');
+    await shape(page, note).click();
+    await shape(page, ids.portal).click({ modifiers: ['Shift'] });
+    await page.keyboard.press('ControlOrMeta+c');
+
+    // Open the same model in another window of the same browser, with the module off. The copy reaches that window
+    // through the system clipboard.
+    const file = await page.evaluate(() => (window as any).__LA_GRAM_APP__.saveModel() as { text: string; fileName: string });
+    const other = await session.context.newPage();
+    const errors: string[] = [];
+    other.on('pageerror', (error) => errors.push(error.message));
+    await other.goto(`${server.baseUrl}/index.html?annotations=off`, { waitUntil: 'load' });
+    await waitForAppReady(other);
+    await other.evaluate((saved) => (window as any).__LA_GRAM_UI__.openModelText(saved.text, saved.fileName), file);
+    await shape(other, note).waitFor({ state: 'visible' });
+    /** Returns the number of nodes that the diagram has without its annotations, and the overlay of each line. */
+    const inModel = () =>
+      other.evaluate(() => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const [views, v] = [app.components.viewManager, app.session.activeViewIri];
+        return { nodes: views.getNodes(v).filter((n: any) => !n.overlay).length, lines: views.getLinks(v).map((l: any) => l.overlay ?? 'diagram') };
+      });
+    expect(await inModel()).toEqual({ nodes: 3, lines: [ids.overlay] });
+
+    const host = (await other.locator('.la-diagram-host').boundingBox())!;
+    await other.mouse.move(host.x + 500, host.y + 450);
+    await other.keyboard.press('ControlOrMeta+v');
+    await until(async () => (await other.locator(SHAPE).count()) === 5, 'the copies of the note and Portal drawn');
+    expect([await inModel(), await linesDrawn(other)]).toEqual([{ nodes: 5, lines: [ids.overlay, ids.overlay] }, 0]);
+
+    // Switch the module on, and press the *Annotations* switch, which this browser remembers as off. The line between the
+    // copies is drawn now, and so is the line between the originals.
+    await other.evaluate(() => (window as any).__LA_GRAM_MODULES__.set('annotations', true));
+    await annotationsSwitch(other).click();
+    await until(async () => (await linesDrawn(other)) === 2, 'both lines drawn');
+    expect([...session.diagnostics.pageErrors, ...errors]).toEqual([]);
+    findings.push('annotations: a hidden line copied with its two ends, pasted in another window with the module off → not drawn, still an annotation; annotations shown → drawn: ok');
+  }, 90_000);
+
   /**
    * Opens la-gram on a new page and holds back the code of Git storage, which la-gram loads when it starts that
    * module. la-gram starts its modules one after another, and Annotations is the last, so la-gram has not started

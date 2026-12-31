@@ -12,10 +12,11 @@
  * and undo and redo of what is hidden (Req 3.51).
  *
  * The tests also cover the *Annotations* module switched off. The canvas then draws no annotation and no highlight,
- * and offers no action on them (Req 3.50).
+ * and offers no action on them (Req 3.50). A line that was not drawn when it was copied is never pasted as part of the
+ * diagram.
  */
 
-import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { DataFactory } from 'n3';
 import type { NamedNode, Quad } from '@rdfjs/types';
 import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
@@ -29,7 +30,7 @@ import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { ModelSession } from '@linked.archi/kernel/model-manager/model-session.js';
 import { labelOf, modelNameOf, modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { newOverlayChange, overlaysOf, renameOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
+import { deleteOverlayChange, newOverlayChange, overlaysOf, renameOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
 import { newNamedStyleChange, newStyleSetChange } from '@linked.archi/kernel/model-manager/style-sets.js';
 import type { ContextMenuAction } from '../rdf-context-menu-provider.js';
 import { NEW_OVERLAY, hasLooseAnnotations } from '../annotating.js';
@@ -1363,11 +1364,14 @@ describe('several overlays (Req 3.51)', () => {
   });
 });
 
-describe.each([
-  ['the Annotations switch', ({ canvas }: { canvas: DiagramCanvas; overlay: string }, hidden: boolean) => canvas.setAnnotationsShown(!hidden)],
+/** The ways to hide the annotations of an overlay, and to show them again. */
+const WAYS_TO_HIDE: Array<[string, (f: { canvas: DiagramCanvas; overlay: string }, hidden: boolean) => void]> = [
+  ['the Annotations switch', ({ canvas }, hidden) => canvas.setAnnotationsShown(!hidden)],
   ['the tick of their overlay', ({ canvas, overlay }, hidden) => canvas.setAnnotationsShown(true, true, hidden ? [overlay] : [])],
   ['the Annotations module', ({ canvas }, hidden) => canvas.setAnnotating(!hidden)],
-])('undo and redo while annotations are hidden by %s (Req 3.51)', (_by, hide) => {
+];
+
+describe.each(WAYS_TO_HIDE)('undo and redo while annotations are hidden by %s (Req 3.51)', (_by, hide) => {
   /** Mounts the plain model with one note drawn into a new overlay. */
   const mountNote = () => {
     const f = mountPlain();
@@ -1417,6 +1421,141 @@ describe.each([
     expect(f.drawn()).toBe(false);
     f.commandStack.undo();
     expect([Boolean(f.inModel()), f.drawn(), overlaysOf(f.store).length]).toEqual([true, true, 1]);
+  });
+});
+
+describe('copying two items that a line of an overlay joins (Req 3.50)', () => {
+  /** What the system clipboard holds, by type. A copy reaches another window through it alone. */
+  const clipboard = new Map<string, string>();
+  /** Fires the browser's copy or paste event on the page. */
+  const fire = (type: 'copy' | 'paste') => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    const data = { files: [], items: [], types: [...clipboard.keys()], getData: (kind: string) => clipboard.get(kind) ?? '', setData: (kind: string, value: string) => void clipboard.set(kind, value) };
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    document.dispatchEvent(event);
+  };
+
+  /**
+   * Makes a new model. Its diagram has an element and a note, and neither is an annotation. If `joined` is true, a line
+   * joins the two, and that line is an annotation in the overlay *Board*.
+   */
+  const newModel = (joined: boolean) => {
+    const store = new ObservableRdfStore(base);
+    const elements = new OxigraphElementManager(store);
+    const views = new OxigraphViewManager(store);
+    const { modelIri, viewIri } = new ModelSession(store, elements, views).newModel({ label: 'Test' });
+    const element = elements.createElement(COMPONENT, modelIri, { label: 'Web shop' }).value;
+    const node = views.addElementToView(viewIri, element, { x: 0, y: 0, width: 120, height: 55 });
+    const note = views.addFigure(viewIri, { kind: 'note', text: 'Settled in 2026', bounds: { x: 300, y: 0, width: 120, height: 40 } });
+    const board = newOverlayChange(store, modelIri, 'Board');
+    store.addQuads(board.add);
+    if (joined) views.addConnector(viewIri, { sourceNodeIri: note, targetNodeIri: node }, undefined, undefined, board.iri);
+    return { store, elements, views, modelIri, viewIri, overlay: board.iri, ends: [node, note] };
+  };
+
+  /** Opens a window on `model`, in place of the window before. Nothing has been copied in the new window. */
+  const openWindow = (model: ReturnType<typeof newModel>) => {
+    const { store, elements, views, modelIri, viewIri, overlay } = model;
+    mounted?.destroy();
+    const canvas = new DiagramCanvas({
+      container: document.body.appendChild(document.createElement('div')),
+      eventBus: new EventBus(),
+      elementManager: elements,
+      relationshipManager: new OxigraphRelationshipManager(store),
+      paletteDefinition: palette,
+      modelIri,
+      classClosure: buildClassClosure(base),
+      rdfStore: store,
+      viewManager: views,
+      changeStore: store,
+      clipboard: { source: () => ({ metamodelIris: [] }), prefixes: () => ({}) },
+    });
+    mounted = canvas;
+    canvas.showView(viewIri);
+    const service = <T,>(name: string): T => (canvas.getDiagram() as unknown as { get(n: string): T }).get(name);
+    const drawn = () => service<{ getAll(): Drawn[] }>('elementRegistry').getAll();
+    return {
+      canvas,
+      overlay,
+      copyEnds: () => {
+        service<{ select(shapes: Drawn[]): void }>('selection').select(drawn().filter((d) => model.ends.includes(d.businessObject?.nodeIri ?? d.businessObject?.iri ?? '')));
+        fire('copy');
+      },
+      undo: () => service<{ undo(): void }>('commandStack').undo(),
+      redo: () => service<{ redo(): void }>('commandStack').redo(),
+      /** Says how many nodes the view has and, for each line, what the line is part of and whether it is drawn. */
+      view: () => ({
+        nodes: views.getNodes(viewIri).length,
+        lines: views.getLinks(viewIri).map(({ linkIri, overlay: of }) => {
+          const part = of === undefined ? 'diagram' : of === overlay ? 'Board' : of;
+          return `${part}, ${drawn().some((d) => d.businessObject?.linkIri === linkIri || d.businessObject?.iri === linkIri) ? 'drawn' : 'not drawn'}`;
+        }),
+      }),
+    };
+  };
+  const statements = (store: ObservableRdfStore) =>
+    modelQuads(store)
+      .map((q) => [q.subject.value, q.predicate.value, q.object.termType, q.object.value].join(' '))
+      .sort();
+
+  beforeEach(() => clipboard.clear());
+
+  describe.each(WAYS_TO_HIDE)('while the line is hidden by %s', (_by, hide) => {
+    it.each(['the same window', 'another window'])('keeps the pasted line an annotation when the ends are pasted into the same model in %s while the module is off', (where) => {
+      const model = newModel(true);
+      let f = openWindow(model);
+      hide(f, true);
+      f.copyEnds();
+      if (where === 'another window') f = openWindow(model);
+      f.canvas.setAnnotating(false);
+      const before = statements(model.store);
+
+      fire('paste');
+      expect(f.view()).toEqual({ nodes: 4, lines: ['Board, not drawn', 'Board, not drawn'] });
+      const pasted = statements(model.store);
+      f.undo();
+      expect([f.view(), statements(model.store)]).toEqual([{ nodes: 2, lines: ['Board, not drawn'] }, before]);
+      f.redo();
+      expect([f.view().nodes, statements(model.store)]).toEqual([4, pasted]);
+
+      // The line is an annotation like any other: it is drawn when annotations are shown again.
+      f.canvas.setAnnotating(true);
+      f.canvas.setAnnotationsShown(true, true, []);
+      expect(f.view()).toEqual({ nodes: 4, lines: ['Board, drawn', 'Board, drawn'] });
+    });
+
+    it.each(['on', 'off'])('leaves the line out of another model, which does not have its overlay, while the module is %s there', (there) => {
+      const f = openWindow(newModel(true));
+      hide(f, true);
+      f.copyEnds();
+      // The other model has an overlay with the same name, but it is not the same overlay.
+      const other = openWindow(newModel(false));
+      other.canvas.setAnnotating(there === 'on');
+      fire('paste');
+      expect(other.view()).toEqual({ nodes: 4, lines: [] });
+    });
+
+    it('leaves the line out when its overlay has been deleted since the copy', () => {
+      const model = newModel(true);
+      const f = openWindow(model);
+      hide(f, true);
+      f.copyEnds();
+      model.store.removeQuads(deleteOverlayChange(model.store, model.views, model.overlay).remove);
+      fire('paste');
+      expect(f.view()).toEqual({ nodes: 4, lines: [] });
+    });
+  });
+
+  it('makes the line part of the diagram if it was drawn when it was copied, in the same model while the module is off and in another model', () => {
+    const model = newModel(true);
+    const f = openWindow(model);
+    f.copyEnds();
+    f.canvas.setAnnotating(false);
+    fire('paste');
+    expect(f.view()).toEqual({ nodes: 4, lines: expect.arrayContaining(['Board, not drawn', 'diagram, drawn']) });
+    const other = openWindow(newModel(false));
+    fire('paste');
+    expect(other.view()).toEqual({ nodes: 4, lines: ['diagram, drawn'] });
   });
 });
 

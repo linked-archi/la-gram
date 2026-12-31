@@ -608,8 +608,8 @@ diagram.
   *Note · annotation in Team workshop*.
 - **Copy and paste.** An annotation pasted into the model it was copied from is an annotation of the same
   overlay, in any view. If that overlay is hidden, it is shown. Pasted into another model, or while the
-  *Annotations* module is [off](#switching-annotations-off), it is part of the diagram
-  ([Copy and paste](#copy-and-paste)).
+  *Annotations* module is [off](#switching-annotations-off), it is part of the diagram. A line that was hidden
+  when you copied its two ends never becomes part of the diagram ([Copy and paste](#copy-and-paste)).
 
 1. In a model with no annotations, choose *Annotations* in *Draw in* above the canvas.
 2. Click *Shapes*, and drag **Note** onto an element of the diagram. Double-click it and type "Ask about cost".
@@ -665,10 +665,11 @@ the module is off, la-gram draws every diagram without annotations and offers no
   menu have no *Highlight*, *Remove highlight*, *Make an annotation*, *Move to ‹name›* or *Make part of the diagram*, and the
   Appearance tab has no *Highlight in ‹name›*. Everything you draw becomes part of the diagram. So does every
   note, group, shape and line you paste: one that was copied as an annotation while annotations were on is pasted
-  as part of the diagram. A note, a group or a shape that was an annotation is still drawn in front of what it
-  lay over, except lines, which la-gram draws over every shape of the diagram ([Order](#order)). A highlight over
-  what you paste into the model it was copied from stays a highlight: the model keeps it, and it is drawn when
-  the module is on again.
+  as part of the diagram. The one exception is a line that was hidden when you copied its two ends: it does not
+  become part of the diagram ([Copy and paste](#copy-and-paste)). A note, a group or a shape that was an
+  annotation is still drawn in front of what it lay over, except lines, which la-gram draws over every shape of
+  the diagram ([Order](#order)). A highlight over what you paste into the model it was copied from stays a
+  highlight: the model keeps it, and it is drawn when the module is on again.
 - **A notice tells you that a model has annotations.** la-gram shows it once for each model: when the model opens,
   when you switch the module off, or when a collaborator adds the model's first annotation. It reads *This model
   has annotations, but they are not drawn because the Annotations module is off. To see them, switch on
@@ -1157,6 +1158,10 @@ A picture on the clipboard, a screenshot say, is [put on the diagram](#pictures)
   their overlay is deleted, they are part of the diagram, and no overlay is made. While the *Annotations*
   module is off, the notes, groups, shapes and lines among them are pasted as part of the diagram
   ([Switching annotations off](#switching-annotations-off)).
+- **Hidden lines**: a line that is an annotation is copied with its two ends even while it is hidden. A line that
+  was hidden when it was copied never becomes part of the diagram. Pasted into the model it was copied from, it is
+  an annotation of the same overlay, and it is drawn once that overlay is shown. Pasted into another model, or
+  once its overlay is deleted, it is left out.
 - **Looks:** each keeps its look and the [style](appearance.md#styles) it is given. Into another model that
   does not use the style's set, or as a copy of an element whose [own look](appearance.md#element-look) it was
   given, it takes what the style gives as its own instead — for every presentation and for each — and is drawn

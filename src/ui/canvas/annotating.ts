@@ -11,7 +11,8 @@ import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { sortByDrawingOrder } from '@linked.archi/kernel/model-manager';
 import type { Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
-import type { ClipboardFragment } from '@linked.archi/kernel/model-manager/clipboard.js';
+import type { ClipboardFragment, ClipboardSource } from '@linked.archi/kernel/model-manager/clipboard.js';
+import type { LinkInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { isOverlay, newOverlayChange, overlaysOf, type OverlayInfo } from '@linked.archi/kernel/model-manager/overlays.js';
 import { IRI, T, nn, numberOf, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
 
@@ -154,11 +155,60 @@ export function overlayToName(
   return (overlays.find((overlay) => drawn(overlay.iri)) ?? overlays[0])?.iri ?? NEW_OVERLAY;
 }
 
+/** The source of a copy that the canvas makes. The canvas adds which lines of the copy it did not draw. */
+interface CanvasCopySource extends ClipboardSource {
+  /**
+   * The lines that are in the copy although the canvas did not draw them when the copy was made: the IRI of each line's
+   * overlay, by the IRI of the line. Missing if the canvas drew every line of the copy.
+   */
+  linesNotDrawn?: Record<string, string>;
+}
+
 /**
- * Returns a copy of `fragment` in which no node and no line is in an overlay, so that a paste adds all of them to the
- * diagram. The canvas pastes this copy while the *Annotations* module is off (Req 3.50).
+ * Returns a copy of `fragment` that says which of its lines were not drawn when it was copied. `notDrawn` holds the lines
+ * of the view that are in an overlay that the canvas does not draw. Returns `fragment` itself if it has none of them.
  *
- * The copy leaves out the statements that put a node or a line in an overlay.
+ * A copy holds every line between two copied items, whether the canvas draws the line or not. Nobody saw a line that
+ * was not drawn, so a paste must not add it to the diagram (Req 3.50). The copy has to say which lines those are,
+ * because annotations can be shown or hidden between the copy and the paste. Only lines need this. A note, a shape or
+ * a group is copied only if it is selected, or inside something that is, and the canvas then draws it.
+ *
+ * The kernel writes the source of a copy to the system clipboard and reads all of it back, so a paste in another
+ * window knows these lines too.
+ */
+export function withLinesNotDrawn(fragment: ClipboardFragment, notDrawn: readonly LinkInfo[]): ClipboardFragment {
+  const copied = new Set(fragment.links);
+  const lines = notDrawn.flatMap((line) => (line.overlay && copied.has(line.linkIri) ? [[line.linkIri, line.overlay] as const] : []));
+  if (lines.length === 0) return fragment;
+  const source: CanvasCopySource = { ...fragment.source, linesNotDrawn: Object.fromEntries(lines) };
+  return { ...fragment, source };
+}
+
+/** Returns the overlay of each line that was not drawn when `fragment` was copied, by the IRI of the line. */
+function linesNotDrawnIn(fragment: ClipboardFragment): Map<string, string> {
+  return new Map(Object.entries((fragment.source as CanvasCopySource).linesNotDrawn ?? {}));
+}
+
+/**
+ * Returns a copy of `fragment` without the lines that were not drawn when it was copied and whose overlay is not in the
+ * model that is pasted into. A paste adds a line to the diagram if the model does not have the line's overlay, and the
+ * canvas would then draw a line that nobody saw (Req 3.50).
+ *
+ * @param hasOverlay Checks whether the model that is pasted into has an overlay.
+ */
+export function withoutStrayLines(fragment: ClipboardFragment, hasOverlay: (overlay: string) => boolean): ClipboardFragment {
+  const notDrawn = linesNotDrawnIn(fragment);
+  const stray = (line: string) => notDrawn.has(line) && !hasOverlay(notDrawn.get(line)!);
+  return fragment.links.some(stray) ? { ...fragment, links: fragment.links.filter((line) => !stray(line)) } : fragment;
+}
+
+/**
+ * Returns a copy of `fragment` that a paste adds to the diagram: every node, and every line that was drawn when it was
+ * copied. The canvas pastes this copy while the *Annotations* module is off (Req 3.50).
+ *
+ * The copy leaves out the statements that put these nodes and lines in an overlay. A line that was not drawn when it
+ * was copied (see {@link withLinesNotDrawn}) keeps that statement. The paste adds the line to its overlay, so the line
+ * is still an annotation and the canvas does not draw it.
  *
  * A highlight stays in its overlay. The statement that names a highlight's overlay is about the highlight's style,
  * not about the node or the line that the highlight is laid over.
@@ -184,7 +234,8 @@ export function overlayToName(
 export function asPartOfDiagram(fragment: ClipboardFragment, inView: readonly { zOrder?: number }[]): ClipboardFragment {
   type Statement = ClipboardFragment['quads'][number];
   const nodes = new Set(fragment.nodes);
-  const placed = new Set([...fragment.nodes, ...fragment.links]);
+  const notDrawn = linesNotDrawnIn(fragment);
+  const placed = new Set([...fragment.nodes, ...fragment.links.filter((line) => !notDrawn.has(line))]);
   const inOverlay = (quad: Statement) => quad.predicate.value === IRI.inOverlay && placed.has(quad.subject.value);
   const annotations = new Set(fragment.quads.filter(inOverlay).map((quad) => quad.subject.value));
   const quads = fragment.quads.filter((quad) => !inOverlay(quad));
