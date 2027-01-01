@@ -512,6 +512,11 @@ them while they are hidden, and say which ([Export view as SVG or PNG](files.md#
 format having nothing to draw over one, and leaves the highlights out
 ([Export ArchiMate exchange](files.md#export-archimate-exchange)).
 
+A site that [rdf2docs](https://github.com/linked-archi/rdf2docs) 0.5.0 or later makes of the model opens each
+view without its annotations, unless the site is made with `--show-annotations`. Above the diagram, a view's
+page has a tick box for each overlay, with which a reader shows or hides that overlay
+([Annotation layers](https://github.com/linked-archi/rdf2docs/blob/main/docs/02-output-format.md#annotation-layers)).
+
 - **Nesting.** An annotation goes into a group of its own overlay, or onto the diagram. Nothing of the diagram
   goes into an annotation, and no annotation into an element or a group of the diagram. Dragged, each takes no
   notice of the other: an annotation let go over a group of the diagram is drawn above the group, not put in it,
