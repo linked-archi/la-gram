@@ -92,8 +92,41 @@ export function waitingFiles(operation: Waiting, part: string): { files: RoomFil
   return { files, reached, release };
 }
 
+/**
+ * Returns Node's file operations for a server that cannot delete the room `id`: deleting the room's `room.json` fails
+ * with EACCES while `disk.locked` is set, as in a folder that the server may not change. Before it fails, the server
+ * waits there until `release` is called, and `reached` resolves when the server is there for the first time. A test can
+ * then do something while the server is deleting the room.
+ */
+export function lockedFiles(id: string): { files: RoomFiles; disk: { locked: boolean }; reached: Promise<void>; release: () => void } {
+  const disk = { locked: true };
+  let reach: () => void = () => undefined;
+  let release: () => void = () => undefined;
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  releases.push(release);
+  const files: RoomFiles = {
+    ...nodeFiles,
+    async remove(file) {
+      if (!disk.locked || !file.endsWith(path.join(id, 'room.json'))) return nodeFiles.remove(file);
+      reach();
+      await released;
+      throw Object.assign(new Error(`EACCES: permission denied, unlink '${file}'`), { code: 'EACCES' });
+    },
+  };
+  return { files, disk, reached, release };
+}
+
 const clients: BareClient[] = [];
 const releases: Array<() => void> = [];
+
+/**
+ * Has `endAll` call `release` before it stops the servers. A test that makes a server wait registers here what lets
+ * the server go on, so that the server can stop when the test has failed half way.
+ */
+export const releaseAtEnd = (release: () => void): void => {
+  releases.push(release);
+};
 export const servers: RoomServer[] = [];
 export const folders: string[] = [];
 export const disks: Array<{ full: boolean }> = [];

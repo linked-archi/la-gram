@@ -129,6 +129,20 @@ export function isRoomName(value: unknown): value is string {
 }
 
 /**
+ * Maximum length of the name of the person who deletes a room, in characters. The server sends the name to everybody
+ * in the room, and leaves out a name that is longer (key design decision 191).
+ */
+export const MAX_USER_NAME = 200;
+
+/**
+ * Returns whether a value is a person's name that the server passes on: a string that is not blank and has at most
+ * `MAX_USER_NAME` characters.
+ */
+export function isUserName(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && [...value].length <= MAX_USER_NAME;
+}
+
+/**
  * The rule for a generation's id: 16 characters of lowercase base32, which hold 80 random bits. A generation is one
  * unbroken Yjs history of a room (key design decision 140).
  */
@@ -264,7 +278,7 @@ export interface Refusal {
 
 /**
  * Types of the messages that the server and a client exchange besides Yjs's. Each is a JSON object, with its type in
- * `type`, sent as one of Hocuspocus's stateless messages (key design decisions 136, 137 and 141).
+ * `type`, sent as one of Hocuspocus's stateless messages (key design decisions 136, 137, 141 and 191).
  */
 export const MESSAGES = {
   /** Sent by the server to a client that it has accepted: the room as it stands. */
@@ -275,6 +289,15 @@ export const MESSAGES = {
   saveFailed: 'save-failed',
   /** Sent by a client that creates a room once it has put its model into the room's document. */
   created: 'created',
+  /**
+   * Sent by a client that is in a room, to have the server delete the room. A server that deletes rooms for its clients
+   * says so in the `room` message. Any other server ignores this message.
+   */
+  deleteRoom: 'delete-room',
+  /** Sent by the server to every client of a room that it has deleted for one of them. It then ends their connections. */
+  roomDeleted: 'room-deleted',
+  /** Sent by the server to the client that asked it to delete a room, if the room is not deleted. */
+  deleteFailed: 'delete-failed',
 } as const;
 
 /** A failed save: when the first of the failures in a row happened, and the code of the last error. */
@@ -303,6 +326,11 @@ export interface RoomMessage {
   stateVector: StateVector;
   /** Set when the last save failed. */
   saveFailed?: SaveFailure;
+  /**
+   * True if the server deletes the room when a client that is in it asks for that (`MESSAGES.deleteRoom`). Left out by
+   * a server that is set not to, and by a server that does not know the message.
+   */
+  deletable?: boolean;
 }
 
 /** The `saved` message. */
@@ -324,6 +352,41 @@ export interface CreatedMessage {
   type: typeof MESSAGES.created;
   /** The state vector of the creating client's document once its model was in it. */
   stateVector: StateVector;
+}
+
+/** The `delete-room` message. */
+export interface DeleteRoomMessage {
+  type: typeof MESSAGES.deleteRoom;
+  /**
+   * The name that the person who deletes the room shows in the room. The server passes it on to everybody in the room,
+   * unless it is no name by the rule of `isUserName`.
+   */
+  by?: string;
+  /**
+   * A whole number that the client chooses for this request, different from the number of each request that it sent
+   * for the room before. The server repeats the number in the `delete-failed` message with which it answers the
+   * request, so that a client which has asked more than once knows which of its requests the server could not do.
+   */
+  request?: number;
+}
+
+/** The `room-deleted` message. */
+export interface RoomDeletedMessage {
+  type: typeof MESSAGES.roomDeleted;
+  /** The name that the person who deleted the room showed in the room. Left out if the server was given none. */
+  by?: string;
+}
+
+/** The `delete-failed` message. */
+export interface DeleteFailedMessage {
+  type: typeof MESSAGES.deleteFailed;
+  /** Why the room is not deleted, in whole English sentences, for the person who asked. */
+  message: string;
+  /**
+   * The `request` of the `delete-room` message that this message answers. Left out if that message had none, or had a
+   * value that is no whole number.
+   */
+  request?: number;
 }
 
 /** Returns whether a value is a state vector: an object of decimal client ids and clocks that are whole numbers. */

@@ -1,12 +1,22 @@
 /**
  * What a room server takes at most: how large a room's model can be, how many rooms there can be, and for how many days
  * it keeps a room that nobody changes (key design decisions 187 to 189). The sentences that say so to the people in a
- * room are here too.
+ * room are here too, and so is the setting that says who can delete a room while they are in it (key design decision
+ * 191).
  *
  * A server always has a limit for the size of a model, because a model that does not fit into the server's memory ends
- * the server for everybody. The other two limits are for a server that many people can reach.
+ * the server for everybody. The other limits are for a server that many people can reach.
  */
 import { Buffer } from 'node:buffer';
+
+/**
+ * The values that `RoomLimits.deletableBy` takes. `everybody` means every client that is in the room. The server cannot
+ * tell one person from another, so it cannot let only some of them delete a room (key design decision 191).
+ */
+export const DELETABLE_BY = ['everybody', 'nobody'] as const;
+
+/** One of `DELETABLE_BY`. */
+export type DeletableBy = (typeof DELETABLE_BY)[number];
 
 /** The limits that whoever runs a room server can set. */
 export interface RoomLimits {
@@ -16,6 +26,11 @@ export interface RoomLimits {
   maxRooms?: number;
   /** Number of days after which a room that nobody has changed is deleted. If left out, no room is deleted. */
   deleteAfterDays?: number;
+  /**
+   * Who can have the server delete a room while they are in it. If left out, `everybody`. With `nobody`, a room is
+   * deleted only by the command `delete` and by its age.
+   */
+  deletableBy?: DeletableBy;
 }
 
 /** Largest number of triples in the model of a room if whoever runs the server sets none: about 3,000 elements. */
@@ -90,10 +105,11 @@ export function tooManyRooms(maxRooms: number, deleteAfterDays: number | undefin
 }
 
 /** Returns the sentences that say which limits whoever runs the server has set. Returns none if none are set. */
-export function describeLimits({ maxTriples, maxRooms, deleteAfterDays }: RoomLimits): string[] {
+export function describeLimits({ maxTriples, maxRooms, deleteAfterDays, deletableBy }: RoomLimits): string[] {
   return [
     ...(maxTriples !== undefined ? [`The model of a room can have ${written(maxTriples)} triple${ending(maxTriples)} at most.`] : []),
     ...(maxRooms !== undefined ? [`There can be ${written(maxRooms)} room${ending(maxRooms)} at most.`] : []),
     ...(deleteAfterDays !== undefined ? [`A room that nobody has changed for ${inDays(deleteAfterDays)} is deleted.`] : []),
+    ...(deletableBy !== undefined ? [`${deletableBy === 'everybody' ? 'Everybody' : 'Nobody'} who is in a room can delete it.`] : []),
   ];
 }

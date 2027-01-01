@@ -11,7 +11,7 @@
  * relationship whole when two people change it at the same moment.
  */
 
-export { isServerUrl, joinRoom } from './room-connection.js';
+export { DeleteRoomError, isServerUrl, joinRoom } from './room-connection.js';
 export type {
   OwnPresence,
   PresenceState,

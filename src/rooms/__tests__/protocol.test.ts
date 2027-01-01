@@ -1,7 +1,7 @@
 /**
  * Tests the rules for room ids, room names and generation ids that the client and the server share (key design
- * decisions 135 and 140), the values of the document's units (key design decision 142), and how both sides read the
- * lines of a room's model.
+ * decisions 135 and 140), the rule for the name of the person who deletes a room (key design decision 191), the values
+ * of the document's units (key design decision 142), and how both sides read the lines of a room's model.
  */
 import { Parser } from 'n3';
 import { expect, it } from 'vitest';
@@ -13,6 +13,7 @@ import {
   isRoomId,
   isRoomName,
   isStateVector,
+  isUserName,
   readLines,
   readMessage,
   toBase32,
@@ -38,6 +39,17 @@ it('takes a room name of up to 200 characters, counting an emoji as one characte
   expect(isRoomName('n'.repeat(201))).toBe(false);
   expect(isRoomName('🙂'.repeat(200))).toBe(true);
   expect(isRoomName(200)).toBe(false);
+});
+
+it('takes a person’s name that is not blank and has up to 200 characters, counting an emoji as one character', () => {
+  expect(isUserName('Ana')).toBe(true);
+  expect(isUserName('n'.repeat(200))).toBe(true);
+  expect(isUserName('🙂'.repeat(200))).toBe(true);
+  expect(isUserName('n'.repeat(201))).toBe(false);
+  expect(isUserName('')).toBe(false);
+  expect(isUserName('  ')).toBe(false);
+  expect(isUserName(200)).toBe(false);
+  expect(isUserName(undefined)).toBe(false);
 });
 
 it.each([

@@ -1,8 +1,9 @@
 /**
  * Tests how a window of la-gram takes the model of a room that it joins: as it is, whatever the model lacks (key design
  * decision 150), also when `model.nt` has a damaged line (140), and with the metamodels that the model declares (151).
- * Then what the room's menu does (153), the name that the others see (155), the state of the room that the window
- * shows (156), what la-gram asks before a window leaves a room or after the server has refused it (157), and what a
+ * Then what the room's menu does (153), how a window has the server delete its room (191), the name that the others
+ * see (155), the state of the room that the window shows (156), what la-gram asks before a window leaves a room or
+ * after the server has refused it (157), and what a
  * person is told whose change was lost to a change that somebody else made at the same moment (159). Then what a window
  * says when its address cannot lead to a room (146, 166), and when the server refuses it for a reason of its own. Last,
  * the server that the site names for its rooms (Req 19.9).
@@ -11,7 +12,7 @@
  *
  * What a person sees of a room is tested in `tests/browser/rooms.spec.ts` and `tests/browser/workbench.spec.ts`.
  */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,7 +27,7 @@ import { createApp, type App } from '../../app.js';
 import type { RoomsConfig } from '../../config.js';
 import { startProxy, type TestProxy } from '../../rooms/client/__tests__/proxy.js';
 import { startRefusingServer, type RefusingServer } from '../../rooms/client/__tests__/refusing-server.js';
-import { PROTOCOL } from '../../rooms/client/index.js';
+import { INTENTS, PROTOCOL, joinRoom, type RoomConnection } from '../../rooms/client/index.js';
 import { nodeFiles, type RoomFiles } from '../../rooms/server/files.js';
 import { startRoomServer, type RoomServer } from '../../rooms/server/server.js';
 import { RoomStorage, docOfLines } from '../../rooms/server/storage.js';
@@ -188,7 +189,7 @@ interface JoiningWindow {
   /** Everything that the toolbar's button was told to show, in order. */
   indicators: CollabIndicator[];
   /** Chooses a command of the toolbar's button, as `mount-ui` passes it on. */
-  choose(command: 'share' | 'room-details' | 'copy-room-address' | 'leave-room'): void;
+  choose(command: 'share' | 'room-details' | 'copy-room-address' | 'leave-room' | 'delete-room'): void;
   /** The names under which this window sees the others in the room. */
   others(): string[];
 }
@@ -587,6 +588,209 @@ describe('the room’s menu (key design decision 153)', () => {
       ]);
       expect(details.mock.calls.at(-1)![2]).toEqual({ copy: { label: 'Copy address', text: address } } satisfies DetailsOptions);
     }
+  });
+});
+
+describe('“Delete the room…” in the room’s menu (key design decision 191)', () => {
+  /** What la-gram asks before it has the server delete the test's room. */
+  const sure = () =>
+    'Delete the room\n' +
+    `Delete the room "Shop"? The server at ${new URL(serverUrl()).host} deletes the room for everybody, and its address stops working. ` +
+    'This cannot be undone. Every window that is in the room keeps the model.';
+  const DELETED = 'The room "Shop" is deleted. This window keeps the model as a copy of your own.';
+  /** What a window asks whose room was deleted by the person with this name, or by somebody who showed no name. */
+  const leftAfter = (by = 'Somebody') =>
+    [
+      'Left the room',
+      `${by} deleted the room.`,
+      'The model is still in this window, which is no longer in the room.',
+      'You can save the model as a file, or share it as a new room.',
+      'Save a copy… | Create a new room',
+    ].join('\n');
+  /** An address of the test's room that has more than the room in it. */
+  const longAddress = () => `http://localhost/?room=${ROOM}&ws=${encodeURIComponent(serverUrl())}&rdf=1`;
+  /** Returns whether the server still has the folder of the test's room. */
+  const hasFolder = () =>
+    stat(path.join(dataDir!, ROOM)).then(
+      () => true,
+      () => false,
+    );
+  const modelOf = (window: JoiningWindow) => linesOf(window.app.components.store as ObservableRdfStore);
+
+  it('is offered on a server that deletes a room for the people in it, asks first, and deletes the room only on a yes', async () => {
+    const { lines } = shop({ diagram: true });
+    await serve(lines);
+    const window = await join({ address: longAddress() });
+    expect(window.indicator()).toMatchObject({ status: 'connected', deletable: true });
+
+    // No answer is a no: the window stays in the room, and the room goes on.
+    window.choose('delete-room');
+    expect(window.asked).toEqual([sure()]);
+    expect(await savedAfterAnEdit(window.app)).toEqual(lines);
+    expect(window.collaboration.room()).toBe(ROOM);
+    expect(window.said).toEqual([]);
+    const model = modelOf(window);
+
+    window.answers.push(true);
+    window.choose('delete-room');
+    await eventually(() => expect(window.said).toEqual([DELETED]));
+    expect(window.asked).toEqual([sure(), sure()]);
+    expect(await hasFolder()).toBe(false);
+    expect(window.collaboration.room()).toBeUndefined();
+    expect(window.collaboration.isConnected()).toBe(false);
+    expect(window.indicator()).toEqual({ status: 'off', peers: [] });
+    // The room's address leads nowhere now, so a reload must not try it. The rest of the address stays.
+    expect([...new URL(window.address()).searchParams]).toEqual([
+      ['ws', serverUrl()],
+      ['rdf', '1'],
+    ]);
+    expect(modelOf(window)).toEqual(model);
+
+    // A second choice finds no room to delete, and says nothing.
+    window.choose('delete-room');
+    expect(window.asked).toHaveLength(2);
+    expect(window.said).toEqual([DELETED]);
+  });
+
+  it('tells everybody else in the room who deleted it, and each window keeps the model', async () => {
+    const { lines } = shop({ diagram: true });
+    await serve(lines);
+    const ana = await join({ userName: 'Ana' });
+    const ben = await join({ userName: 'Ben' });
+    await eventually(() => expect(ana.others()).toEqual(['Ben']));
+    // The last window of a test records the dialogs of every window, and answers them.
+    const { asked, answers } = ben;
+
+    answers.push(true);
+    ana.choose('delete-room');
+    await eventually(() => expect(ana.said).toEqual([DELETED]));
+    // Ben cannot join a deleted room again, so the dialog offers the two other ways on.
+    await eventually(() => expect(asked).toEqual([sure(), leftAfter('Ana')]));
+    for (const window of [ana, ben]) {
+      expect(window.collaboration.room()).toBeUndefined();
+      expect(window.indicator()).toEqual({ status: 'off', peers: [] });
+      expect(modelOf(window)).toEqual(lines);
+    }
+    expect(ben.said).toEqual([]);
+    expect(await hasFolder()).toBe(false);
+
+    // Whoever opens the room's address afterwards reads that the server has no such room.
+    const late = await open();
+    await eventually(() => expect(late.said).toHaveLength(1));
+    expect(late.said[0]!.split('\n').slice(0, 2)).toEqual([
+      'Cannot join the room',
+      `The server at ${serverUrl()} has no room with the id ${ROOM}. The room may have been deleted.`,
+    ]);
+  });
+
+  it('takes the room out of the address of a window whose room somebody else deleted, also when no name came with it', async () => {
+    const { lines } = shop({ diagram: true });
+    await serve(lines);
+    const window = await join({ address: longAddress() });
+    // Another program in the room, which shows no name there.
+    const other = await new Promise<RoomConnection>((resolve) => {
+      const connection = joinRoom(new ObservableRdfStore(new OxigraphRdfStore()), {
+        serverUrl: serverUrl(),
+        room: ROOM,
+        intent: INTENTS.join,
+        userName: ' ',
+        onSynced: () => resolve(connection),
+      });
+    });
+
+    await other.deleteRoom();
+    await eventually(() => expect(window.asked).toEqual([leftAfter()]));
+    expect(window.collaboration.room()).toBeUndefined();
+    expect([...new URL(window.address()).searchParams]).toEqual([
+      ['ws', serverUrl()],
+      ['rdf', '1'],
+    ]);
+    expect(modelOf(window)).toEqual(lines);
+    expect(window.said).toEqual([]);
+  });
+
+  it('does not ask while the room is being created, without a connection, or once the server no longer deletes for the people in a room', async () => {
+    dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-window-'));
+    const options = { address: '127.0.0.1', dataDir, stopOnSignals: false, log: () => undefined };
+    server = await startRoomServer({ ...options, port: 0 });
+    const { port } = server;
+    const window = await open({ room: null });
+
+    window.collaboration.create('Shop review');
+    window.choose('delete-room');
+    expect(window.said.at(-1)).toBe('The room is being created. It can be deleted once the server has saved the room.');
+    await eventually(() => expect(window.indicator()).toMatchObject({ status: 'connected', deletable: true }));
+    await eventually(() => expect(window.indicator().address).toBeDefined());
+
+    await server.stop();
+    await eventually(() => expect(window.indicator().status).toBe('disconnected'));
+    // The menu keeps the entry, greyed out, while the window has no connection.
+    expect(window.indicator().deletable).toBe(true);
+    window.choose('delete-room');
+    expect(window.said.at(-1)).toBe('This window has no connection to the room at the moment, so it cannot delete the room.');
+
+    server = await startRoomServer({ ...options, port, deletableBy: 'nobody' });
+    await eventually(() => expect(window.indicator().status).toBe('connected'));
+    expect(window.indicator().deletable).toBeUndefined();
+    window.choose('delete-room');
+    expect(window.said.at(-1)).toBe('The server does not delete a room for the people in it.');
+
+    expect(window.asked).toEqual([]);
+    expect(window.said).toHaveLength(3);
+    expect(window.collaboration.room()).toBeDefined();
+  });
+
+  it('says why in the server’s own words when the server could not delete the room, and stays in the room', async () => {
+    const { lines } = shop({ diagram: true });
+    const files: RoomFiles = {
+      ...nodeFiles,
+      async remove(file) {
+        if (path.basename(file) !== 'room.json') return nodeFiles.remove(file);
+        throw Object.assign(new Error(`EACCES: permission denied, unlink '${file}'`), { code: 'EACCES' });
+      },
+    };
+    await serve(lines, files);
+    const window = await join();
+
+    window.answers.push(true);
+    window.choose('delete-room');
+    await eventually(() => expect(window.said).toHaveLength(1));
+    expect(window.said[0]!.split('\n')).toEqual([
+      'Cannot delete the room',
+      `The server at ${serverUrl()} gives this reason:`,
+      "The server could not delete the room. The server's file system answered EACCES.",
+    ]);
+    expect(window.collaboration.room()).toBe(ROOM);
+    expect(window.indicator()).toMatchObject({ status: 'connected', deletable: true });
+    expect(await savedAfterAnEdit(window.app)).toEqual(lines);
+  });
+
+  it('asks the server for nothing when the person says yes after somebody else has deleted the room', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const ana = await join({ userName: 'Ana' });
+    const ben = await join({ userName: 'Ben' });
+    await eventually(() => expect(ana.others()).toEqual(['Ben']));
+    // The last window of a test records the dialogs of every window, and answers them.
+    const { asked, answers } = ben;
+    // Ana's question stays open until the test answers it.
+    let answer: (sure: boolean) => void = () => undefined;
+    vi.mocked(domDialogs.confirm).mockImplementationOnce((title, message) => {
+      asked.push(`${title}\n${message}`);
+      return new Promise<boolean>((resolve) => (answer = resolve));
+    });
+    ana.choose('delete-room');
+
+    answers.push(true);
+    ben.choose('delete-room');
+    await eventually(() => expect(ben.said).toEqual([DELETED]));
+    await eventually(() => expect(asked).toEqual([sure(), sure(), leftAfter('Ben')]));
+
+    answer(true);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Neither a second message that the room is deleted, nor a dialog that it could not be.
+    expect(ana.said).toEqual([]);
+    expect(ben.said).toEqual([DELETED]);
+    expect(asked).toHaveLength(3);
   });
 });
 

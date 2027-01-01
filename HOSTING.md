@@ -22,6 +22,7 @@ la-gram is released, and how app.linked.archi installs each release, is in [RELE
   - [Port and address](#port-and-address)
   - [Data directory](#data-directory)
   - [Limits](#limits)
+  - [Deleting a room](#deleting-a-room)
   - [Room files](#room-files)
   - [When a save fails](#when-a-save-fails)
   - [Rooms of earlier versions](#rooms-of-earlier-versions)
@@ -338,8 +339,8 @@ server of their own. Programs other than la-gram join its rooms with
 > [!WARNING]
 > **No authentication: run it only where you trust everyone who can reach it**
 >
-> The server checks no one. Anyone who can reach its port can join any room, read its model, change it
-> or empty it, and its HTTP API lists every room and serves each model to any web page
+> The server checks no one. Anyone who can reach its port can join any room, read its model, change it,
+> empty it or delete the room, and its HTTP API lists every room and serves each model to any web page
 > (`Access-Control-Allow-Origin: *`). A room's id is random, but it keeps no one out, because the list
 > gives every id. By default the server listens on `127.0.0.1`, which only its own machine reaches. Let others
 > reach it only where everyone who can reach it may see and change every model, or put a proxy in front of it that
@@ -573,6 +574,61 @@ $ DELETE_AFTER_DAYS=14 PORT=41234 DATA_DIR=/tmp/la-gram-docs-old npx @linked.arc
 > ([Back up the rooms](packages/rooms-server/README.md#back-up-the-rooms)). Make such a copy before you set
 > `DELETE_AFTER_DAYS` for a server that has rooms already, because the server deletes the old ones as soon as it has
 > started.
+
+### Deleting a room
+
+A room is deleted in three ways:
+
+| Who deletes it | How |
+|---|---|
+| somebody who is in the room | *Delete the room…* in the room's menu of la-gram, while the server runs ([Collaboration](https://app.linked.archi/la-gram/docs/guide/collaboration/#deleting)) |
+| the server | by the room's age, with [`DELETE_AFTER_DAYS`](#limits) |
+| you | with the command [`delete`](#commands), while the server is stopped |
+
+Each way deletes the room's folder with everything in it, and the room's old files in `legacy/`, if the room is from
+an earlier version. One setting says who can use the first way:
+
+| Variable | Values | Default |
+|---|---|---|
+| `DELETABLE_BY` | who can delete a room while they are in it: `everybody` or `nobody` | **`everybody`** |
+
+**Everybody or nobody.** The server checks no one, so it cannot let only some of the people in a room delete it.
+Whoever is in a room can empty its model anyway, so by default they can also have the server delete the room. A person
+who shared a model by mistake can then take it back without writing to you. With `DELETABLE_BY=nobody`, la-gram's menu
+has no *Delete the room…*, and a room is deleted only by its age and by the command. If the variable is set, the server
+says which it is when it starts: *Everybody who is in a room can delete it.* or *Nobody who is in a room can delete
+it.* With any other value it does not start:
+
+```console
+$ DELETABLE_BY=no PORT=41234 DATA_DIR=/tmp/la-gram-docs-delete npx @linked.archi/rooms-server
+[rooms-server] DELETABLE_BY is "no", so the server does not start. Set DELETABLE_BY to everybody or to nobody.
+```
+
+Here somebody shared a model of two triples, and then deleted the room:
+
+```console
+[rooms-server] Room vr4gcwojodwat4jdlcmr2o42jz ("Acme online shop") created: generation 2m4fczbub3en62et, 2 triples.
+[rooms-server] Room vr4gcwojodwat4jdlcmr2o42jz is deleted, because somebody in it asked the server to delete it.
+```
+
+- **The files go first.** The server ends a save of the room that has begun, deletes the room's files, and only then
+  tells the people in the room. The line in the log has the room's id alone. It has neither the room's name nor the
+  person's, because the log is kept longer than the room.
+- **Everybody in the room** is told who deleted it, by the name that this person shows in the room, and the server
+  ends their connections. Each window keeps the model that it has, and offers to save it or to share it as a new room.
+  A window with la-gram 0.7.0 does not know the message. It connects again, finds no room, and says *The server at …
+  no longer has the room.*
+- **If the server cannot delete the files**, the room goes on as it was. The person who asked reads why, for example
+  *The server could not delete the room. The server's file system answered EACCES.* The log has `Room … is not
+  deleted:` with the error. The server then saves what people changed in the meantime, also if everybody has left
+  the room by then.
+- **If an error follows after the room's `room.json` is deleted**, the room is deleted all the same, because a folder
+  without a `room.json` is no room. The line in the log then goes on with `An error followed, so files of the room may
+  be left in its folder:` and the error. Look for the folder with the room's id in the data directory, and delete it.
+  With [`DELETE_AFTER_DAYS`](#limits), the server deletes such a folder by itself once it is that old.
+- **Your copies still have the room.** If it has to be gone everywhere, delete its folder there too.
+- **When somebody asks you to delete their room**, you need not stop the server. Open the room's address in la-gram,
+  and choose *Delete the room…*.
 
 ### Room files
 
@@ -897,6 +953,7 @@ Environment variables:
   MAX_TRIPLES             largest number of triples in the model of a room. Default: 100000
   MAX_ROOMS               largest number of rooms. Default: no limit
   DELETE_AFTER_DAYS       number of days after which a room that nobody has changed is deleted. Default: never
+  DELETABLE_BY            who can delete a room while they are in it: everybody or nobody. Default: everybody
 ```
 
 - **Stop the server first.** A command takes the directory's `.lock`, as a server does. While a server uses
@@ -967,8 +1024,9 @@ $ wc -l < /tmp/la-gram-docs-old-rooms/q5ndbdmz45cys6m6v7kulku37u/model.nt
   copy's model.
 
 `delete` deletes a room: its folder with everything in it, and its old files in `legacy/`, if the room is from an
-earlier version. It is for somebody who asks that their model is deleted, and for making place on a server with
-[`MAX_ROOMS`](#limits). Here it deleted the room from the example in [Limits](#limits):
+earlier version. It is for making place on a server with [`MAX_ROOMS`](#limits), and for a room that nobody can delete
+from la-gram, because the server is set to `DELETABLE_BY=nobody` ([Deleting a room](#deleting-a-room)). Here it deleted
+the room from the example in [Limits](#limits):
 
 ```console
 $ DATA_DIR=/tmp/la-gram-docs-limits npx @linked.archi/rooms-server delete fadamuii2tfvip6kod5qxa2sia
@@ -1038,7 +1096,7 @@ What the server does not do, and what follows:
 
 | It has | So |
 |---|---|
-| no authentication and no authorization | anyone who reaches the port can join, read, change or empty any room |
+| no authentication and no authorization | anyone who reaches the port can join, read, change, empty or delete any room. [`DELETABLE_BY=nobody`](#deleting-a-room) takes the last of these away, and nothing else |
 | room ids that are random, and listed by `GET /rooms` | an id cannot be guessed, but anyone who reaches the port can read every id, so an id keeps no one out |
 | `Access-Control-Allow-Origin: *` on its HTTP API | any web page a user opens can read every room's model through that user's browser |
 | no TLS of its own | its traffic is readable on the network, and an HTTPS page cannot connect to it ([below](#tls-in-front-of-it)) |

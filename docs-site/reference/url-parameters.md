@@ -123,7 +123,8 @@ toolbar, creates a room with a new id, and puts the parameter into the address f
 
 - **Default:** none. Nothing connects until you choose *Share*.
 - ***Leave the room***, in the room's menu, takes the parameter out of the address again, so that a reload
-  does not join the room ([Leaving](../guide/collaboration.md#leaving)).
+  does not join the room ([Leaving](../guide/collaboration.md#leaving)). So does a room that somebody deletes
+  ([Deleting a room](../guide/collaboration.md#deleting)).
 - **The room's model** replaces the model la-gram has open, and the metamodels are those it declares, whatever
   [`metamodel`](#metamodel) says.
 - **A server that does not answer** keeps the window covered until you choose *Cancel*
@@ -167,8 +168,8 @@ The collaboration server's WebSocket address, used when a room is joined, by [`r
 - **A value that does not start with `ws://` or `wss://`**, such as `localhost:1234`, is reported in a dialog
   when you join or share, and nothing connects
   ([When a room cannot be joined](../guide/collaboration.md#cannot-join)).
-- *Leave the room* keeps the parameter in the address, so that *Share* creates the next room on the same
-  server.
+- *Leave the room* and *Delete the room…* keep the parameter in the address, so that *Share* creates the next room
+  on the same server.
 
 ```text
 https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org

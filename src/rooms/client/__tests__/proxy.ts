@@ -32,6 +32,17 @@ export interface TestProxy {
    * sends, so a test can make a client's change reach the server after another client's.
    */
   hold(): void;
+  /**
+   * Does what {@link hold} does for the connections that are open now, and passes on what a client sends over a
+   * connection that it opens later. With {@link cut}, a test can make what a client sent over a connection that it
+   * has lost reach the server after the client has connected again.
+   */
+  holdOpen(): void;
+  /**
+   * Returns whether the proxy holds back a message of a client that has `text` in it. A message takes a moment to reach
+   * the proxy, so a test waits for this before it cuts the connection over which the client sent the message.
+   */
+  holds(text: string): boolean;
   release(): void;
   /**
    * Closes the connection of a client that sends more than `bytes` at once from now on, with the code by which a server
@@ -42,6 +53,36 @@ export interface TestProxy {
   connections(): number;
   /** Ends every connection and stops the proxy. */
   close(): void;
+}
+
+/**
+ * Returns what the WebSocket frames in `data` carry, as text with one character for each byte. A client sends each
+ * frame masked: every byte of what the frame carries is combined with one of four bytes that the frame gives (RFC 6455,
+ * section 5.3). Returns what it could read if `data` ends in the middle of a frame.
+ */
+function carriedBy(data: Buffer): string {
+  let text = '';
+  for (let at = 0; at + 2 <= data.length; ) {
+    const second = data[at + 1]!;
+    let length = second & 0x7f;
+    at += 2;
+    if (length === 126) {
+      if (at + 2 > data.length) break;
+      length = data.readUInt16BE(at);
+      at += 2;
+    } else if (length === 127) {
+      if (at + 8 > data.length) break;
+      length = Number(data.readBigUInt64BE(at));
+      at += 8;
+    }
+    const mask = (second & 0x80) !== 0 ? data.subarray(at, at + 4) : undefined;
+    if (mask) at += 4;
+    const carried = Buffer.from(data.subarray(at, at + length));
+    if (mask?.length === 4) carried.forEach((byte, index) => (carried[index] = byte ^ mask[index % 4]!));
+    text += carried.toString('latin1');
+    at += length;
+  }
+  return text;
 }
 
 /** Starts a proxy in front of the server on `port` of this computer. */
@@ -56,7 +97,9 @@ export async function startProxy(port: number): Promise<TestProxy> {
   let blocked = false;
   let most: number | undefined;
   /** What the clients have sent since `hold`, oldest first. `undefined` while the proxy holds nothing back. */
-  let held: Array<() => void> | undefined;
+  let held: Array<{ data: Buffer; send: () => void }> | undefined;
+  /** The clients' connections whose data the proxy holds back. `undefined` if it holds back the data of every one. */
+  let only: Set<Socket> | undefined;
   const cut = (): void => {
     for (const [client, server] of clients) {
       client.destroy();
@@ -85,7 +128,7 @@ export async function startProxy(port: number): Promise<TestProxy> {
         server.destroy();
         return;
       }
-      if (held) held.push(() => server.write(data));
+      if (held && (!only || only.has(client))) held.push({ data, send: () => server.write(data) });
       else server.write(data);
     });
     server.on('data', (data) => {
@@ -113,10 +156,16 @@ export async function startProxy(port: number): Promise<TestProxy> {
     hold: () => {
       held ??= [];
     },
+    holdOpen: () => {
+      held ??= [];
+      only = new Set(clients.keys());
+    },
+    holds: (text) => (held ?? []).some(({ data }) => carriedBy(data).includes(text)),
     release: () => {
       const waiting = held ?? [];
       held = undefined;
-      for (const send of waiting) send();
+      only = undefined;
+      for (const { send } of waiting) send();
     },
     limit: (bytes) => {
       most = bytes;

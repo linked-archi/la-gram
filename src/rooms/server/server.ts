@@ -14,7 +14,8 @@
  * `limits.ts` holds what the server takes at most. The server refuses to create a room whose model is too large, and
  * one room more than it takes. If a room's model grows too large in use, the server saves the room only once the model
  * is smaller again (key design decisions 187 and 188). It also deletes the rooms that nobody has changed for a number
- * of days, if whoever runs it has set one (key design decision 189).
+ * of days, if whoever runs it has set one (key design decision 189). A client that is in a room can have the server
+ * delete the room, unless whoever runs the server has set that nobody can (key design decision 191).
  *
  * When the server starts, `migration.ts` moves the rooms of earlier versions, which were files named after the room,
  * into folders (key design decision 143). `commands.ts` holds the commands that work on the data folder while no
@@ -34,7 +35,7 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
-import { Server, type Document } from '@hocuspocus/server';
+import { Server, type Connection, type Document } from '@hocuspocus/server';
 import {
   GENERATION_ID,
   INTENTS,
@@ -45,9 +46,12 @@ import {
   isRoomId,
   isRoomName,
   isStateVector,
+  isUserName,
   readMessage,
+  type DeleteFailedMessage,
   type Refusal,
   type RefusalCode,
+  type RoomDeletedMessage,
   type RoomMessage,
   type RoomToken,
   type SaveFailedMessage,
@@ -89,6 +93,8 @@ const RETRY_MAX_MS = 60_000;
 const LOAD_WAIT_MS = 1_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
+/** The code and the reason with which the server closes the socket of a client whose room it has deleted (RFC 6455). */
+const ROOM_DELETED = { code: 1000, reason: 'The room is deleted.' };
 /** Start of every line that the server logs. */
 export const LOG = '[rooms-server]';
 /**
@@ -159,6 +165,22 @@ interface LiveRoom {
   retryDelay: number;
   /** The room's last save, which the next save waits for. */
   saving?: Promise<void>;
+  /**
+   * Set once the server has begun to delete the room for a client. The server saves nothing of the room from then on,
+   * and keeps the room's document in memory until it knows whether the room is deleted. Cleared again if the room
+   * could not be deleted.
+   */
+  deleting?: boolean;
+  /**
+   * Set after the server could not delete the room, until the server has saved the room again. The changes that
+   * clients made while the server tried to delete the room are not saved until then.
+   */
+  resuming?: boolean;
+  /**
+   * The `room-deleted` message that the room's clients were sent, once the room is deleted. The room stays in memory
+   * until its document is unloaded, so that a client cannot join or create it meanwhile.
+   */
+  deleted?: string;
 }
 
 /**
@@ -270,7 +292,7 @@ function decoded(segment: string): string | undefined {
  * the address.
  */
 export async function startRoomServer(options: RoomServerOptions): Promise<RoomServer> {
-  const { dataDir, maxTriples = DEFAULT_MAX_TRIPLES, maxRooms, deleteAfterDays } = options;
+  const { dataDir, maxTriples = DEFAULT_MAX_TRIPLES, maxRooms, deleteAfterDays, deletableBy = 'everybody' } = options;
   const files = options.files ?? nodeFiles;
   const log = options.log ?? ((message: string) => console.log(`${LOG} ${message}`));
   const now = options.now ?? (() => new Date());
@@ -350,6 +372,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     revision: room.record?.revision ?? 0,
     stateVector: room.record?.stateVector ?? {},
     ...(room.failure ? { saveFailed: room.failure } : {}),
+    ...(deletableBy === 'everybody' ? { deletable: true } : {}),
   });
 
   /**
@@ -358,6 +381,8 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
    */
   const roomToJoin = async (id: string): Promise<LiveRoom> => {
     const known = rooms.get(id);
+    // A room that is deleted stays in memory until its document is unloaded.
+    if (known?.deleted !== undefined) refuse(REFUSALS.roomMissing, `No room with the id ${id} has been created.`);
     if (known) return known;
     let opened: OpenedRoom | undefined;
     try {
@@ -423,13 +448,34 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
   };
 
   /**
-   * Returns whether a room has changes that the server goes on trying to save. It does not if the model is too large,
-   * because only the people in the room can make it smaller.
+   * Returns whether a room's document has to stay in memory after the last client has left the room.
+   *
+   * The document stays while the server goes on trying to save the room's changes. The server does not go on if the
+   * model is too large, because only the people in the room can make the model smaller.
+   *
+   * The document also stays while the server deletes the room's files. If the server cannot delete them, the room goes
+   * on, and only the document has the changes that are not saved yet. So the document stays until the server has
+   * saved the room again (key design decision 191).
    */
-  const isKept = (room: LiveRoom): boolean => room.failure !== undefined && room.failure.code !== REFUSALS.tooLarge;
+  const isKept = (room: LiveRoom): boolean => {
+    if (room.deleting) return room.deleted === undefined;
+    return room.resuming === true || (room.failure !== undefined && room.failure.code !== REFUSALS.tooLarge);
+  };
+
+  /**
+   * Unloads a room's document if no client is in the room and nothing keeps the document in memory. Hocuspocus tries
+   * to unload a document only when its last client leaves, so the server does it here for a document that it kept
+   * longer than that.
+   */
+  const release = (room: LiveRoom, document: Document): void => {
+    if (!isKept(room) && document.getConnectionsCount() === 0) void server.hocuspocus.unloadDocument(document);
+  };
 
   /** Saves a room now. Never throws. */
   const saveNow = async (room: LiveRoom, document: Document): Promise<void> => {
+    // The server is deleting the room's files, or has deleted them. A save would fail once the room's `room.json` is
+    // gone, and the people in the room would read that the room is not saved just before they read that it is deleted.
+    if (room.deleting) return;
     // A room being created has nothing to save until its creator has put its model in it.
     if (!room.record && !room.created) return;
     const before = room.record;
@@ -477,14 +523,27 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
    * memory for that save alone.
    */
   const retryLater = (room: LiveRoom, document: Document): void => {
-    if (room.retry) return;
+    if (room.retry || room.deleting) return;
     room.retry = setTimeout(() => {
       room.retry = undefined;
-      void save(room, document).then(() => {
-        if (!isKept(room) && document.getConnectionsCount() === 0) void server.hocuspocus.unloadDocument(document);
-      });
+      void save(room, document).then(() => release(room, document));
     }, room.retryDelay);
     room.retryDelay = Math.min(room.retryDelay * 2, RETRY_MAX_MS);
+  };
+
+  /** The last call of `deleteOldFiles`, which the next call waits for. */
+  let oldFiles: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Deletes the files that `legacy/` keeps of a room of an earlier version, once the deletion before this one has
+   * ended. Each deletion writes the one list of those rooms again, and two rooms can be deleted at the same moment.
+   * Without the wait, one deletion would write the list that it read before the other changed it, or fail because
+   * the other has moved the file that both write.
+   */
+  const deleteOldFilesOf = (id: string): Promise<boolean> => {
+    const run = oldFiles.then(() => deleteOldFiles(dataDir, files, id));
+    oldFiles = run.catch(() => undefined);
+    return run;
   };
 
   /** Whether the server is about to stop, so that it begins to delete no other room. */
@@ -510,7 +569,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
         // A client that asks for the room meanwhile waits for this task, and then learns that there is no such room.
         await serialized(id, async () => {
           if (rooms.has(id) || !(await storage.unchangedSince(id, time))) return;
-          await deleteOldFiles(dataDir, files, id);
+          await deleteOldFilesOf(id);
           const deleted = await storage.delete(id);
           const name = deleted?.name === undefined ? '' : ` ("${deleted.name}")`;
           log(`Room ${id}${name} is deleted, because nobody has changed it for ${inDays(days)}.`);
@@ -519,6 +578,117 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
         log(`Room ${id} is not deleted: ${sentence(err instanceof Error ? err.message : String(err))}`);
       }
     }
+  };
+
+  /**
+   * Takes a client out of a room that is deleted: tells it so, and ends its connection. A client that does not know
+   * the message connects again by itself, and is then refused because there is no such room.
+   */
+  const sendAway = (connection: Connection, message: string): void => {
+    connection.sendStateless(message);
+    // Hocuspocus takes the connection out of the room's document at once, and unloads the document after the last one.
+    connection.close(ROOM_DELETED);
+    // Hocuspocus leaves the socket open, and a client whose socket stays open would wait in a room that is gone.
+    connection.webSocket.close(ROOM_DELETED.code, ROOM_DELETED.reason);
+  };
+
+  /** The deletions that clients have asked for and that have not ended. The server stops only once they have. */
+  const deletions = new Set<Promise<void>>();
+
+  /**
+   * Deletes a room for a client that is in it, and takes everybody out of the room (key design decision 191). Never
+   * throws.
+   *
+   * The deletion runs in the room's queue. A client that asks for the room meanwhile waits. It is then refused
+   * because there is no such room, or joins the room if the room goes on.
+   *
+   * The server deletes the room's files before it tells anybody, so that nobody is told of a deletion that failed.
+   * After a failure that leaves the room's `room.json`, the room goes on as it was, and the client that asked is told
+   * why. Without `room.json` the folder is no room any more, so the room is deleted whatever error followed, and the
+   * log says that files may be left.
+   *
+   * The room's document stays in memory until the server knows which of the two it is, even if everybody leaves the
+   * room meanwhile (`isKept`). The server then saves a room that goes on. Once nobody is in the room, it unloads the
+   * document, whether the room is deleted or goes on.
+   *
+   * @param asking The connection of the client that asked.
+   * @param by The name that the person who asked shows in the room, which everybody in the room is told.
+   * @param request The number that the client gave its request, which the server repeats if the room is not deleted.
+   */
+  const deleteFor = async (id: string, asking: Connection, by: string | undefined, request: number | undefined): Promise<void> => {
+    const notDeleted = (message: string): void => {
+      const failed: DeleteFailedMessage = { type: MESSAGES.deleteFailed, message, ...(request !== undefined ? { request } : {}) };
+      asking.sendStateless(JSON.stringify(failed));
+    };
+    if (deletableBy !== 'everybody') return notDeleted('This server does not delete a room for the people in it.');
+    const run = async (): Promise<void> => {
+      const room = rooms.get(id);
+      // Another client of the room asked first, or the server is stopping. A server that stops gives up its data
+      // folder once the deletions that it has begun have ended, so it begins no other.
+      if (room?.deleting || stopping) return;
+      if (room && !room.record) return notDeleted(`Room ${id} has no saved revision yet, so there is nothing to delete.`);
+      if (room) {
+        room.deleting = true;
+        clearTimeout(room.retry);
+        room.retry = undefined;
+        // A save that has begun writes the room's files, so it ends before they are deleted. It never fails.
+        await room.saving;
+      }
+      /** The error that ended the deletion after the room's `room.json` was deleted, as a sentence. */
+      let left: string | undefined;
+      /** Set once the storage has deleted the room's `room.json`. The room's folder is no room from then on. */
+      let recordDeleted = false;
+      try {
+        await deleteOldFilesOf(id);
+        // The room is neither in memory nor on the disk: everybody has left it, and an earlier request has deleted it.
+        if (!(await storage.delete(id, () => (recordDeleted = true))) && !room) return;
+      } catch (err) {
+        const reason = sentence(err instanceof Error ? err.message : String(err));
+        // The storage deletes `room.json` first, and says when it has. After an error that came earlier, the server
+        // asks the disk whether the file is there. If the disk cannot tell, the room goes on, and its next save shows
+        // what the disk has.
+        if (!recordDeleted && (await storage.exists(id).catch(() => true))) {
+          log(`Room ${id} is not deleted: ${reason}`);
+          notDeleted(`The server could not delete the room. ${describe(err)}`);
+          if (room) {
+            room.deleting = false;
+            const { document } = room;
+            if (rooms.get(id) === room && document) {
+              // The changes that clients made meanwhile have not been saved. If everybody has left the room by now,
+              // its document is in memory for this save alone.
+              room.resuming = true;
+              void save(room, document).then(() => {
+                room.resuming = false;
+                release(room, document);
+              });
+            }
+          }
+          return;
+        }
+        left = reason;
+      }
+      // The line has neither the room's name nor the person's, because the log is kept longer than the room.
+      log(
+        `Room ${id} is deleted, because somebody in it asked the server to delete it.` +
+          (left ? ` An error followed, so files of the room may be left in its folder: ${left}` : ''),
+      );
+      // There is nobody to tell if the room is not in memory. Everybody had left it before the server began to delete
+      // it, or the server took it out of memory because no document was loaded for it in time (`addRoom`).
+      if (!room || rooms.get(id) !== room) return;
+      const deleted: RoomDeletedMessage = { type: MESSAGES.roomDeleted, ...(by !== undefined ? { by } : {}) };
+      room.deleted = JSON.stringify(deleted);
+      if (!room.document) {
+        rooms.delete(id);
+        return;
+      }
+      for (const connection of room.document.getConnections()) sendAway(connection, room.deleted);
+      // Hocuspocus unloads the document when its last connection ends. No connection is left to end if everybody left
+      // the room while its files were deleted.
+      release(room, room.document);
+    };
+    await serialized(id, run).catch((err: unknown) => {
+      log(`Room ${id} is not deleted: ${sentence(err instanceof Error ? err.message : String(err))}`);
+    });
   };
 
   /** Waits until a document holds what a state vector says, or until `CREATED_WAIT_MS` has passed. */
@@ -605,6 +775,8 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     async onLoadDocument({ document, documentName }) {
       // The room is no longer in memory if its last document was unloaded after the client was accepted.
       const room = rooms.get(documentName) ?? (await serialized(documentName, () => roomToJoin(documentName)));
+      // The server deleted the room after it had accepted the client.
+      if (room.deleted !== undefined) refuse(REFUSALS.roomMissing, `No room with the id ${documentName} has been created.`);
       let state = room.state;
       room.state = undefined;
       if (!state && room.record) {
@@ -623,12 +795,26 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     /** Tells an accepted client what the room is (key design decision 137). */
     async connected({ documentName, connection }) {
       const room = rooms.get(documentName);
+      // The server deleted the room after it had accepted the client, and the room's document is not unloaded yet.
+      if (room?.deleted !== undefined) return sendAway(connection, room.deleted);
       if (room) connection.sendStateless(JSON.stringify(roomMessage(room)));
     },
 
-    /** Saves the room once its creator has said that its model is in the room (key design decision 136). */
+    /**
+     * Handles a client's message. The room is saved once its creator has said that its model is in the room (key
+     * design decision 136), and deleted when a client that is in it asks for that (key design decision 191).
+     */
     async onStateless({ connection, documentName, document, payload }) {
       const message = readMessage(payload);
+      if (message?.type === MESSAGES.deleteRoom) {
+        const by = isUserName(message.by) ? message.by : undefined;
+        const request = typeof message.request === 'number' && Number.isSafeInteger(message.request) ? message.request : undefined;
+        const deletion = deleteFor(documentName, connection, by, request);
+        deletions.add(deletion);
+        await deletion;
+        deletions.delete(deletion);
+        return;
+      }
       if (message?.type !== MESSAGES.created || !isStateVector(message.stateVector)) return;
       const room = rooms.get(documentName);
       // Only the connection that creates the room may say so, and only once.
@@ -650,12 +836,13 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
 
     /**
      * Keeps a room in memory while the server goes on trying to save it, so that its changes are not lost (key design
-     * decision 141).
+     * decision 141), and while the server deletes its files, because the room goes on if they cannot be deleted (key
+     * design decision 191).
      */
     async beforeUnloadDocument({ documentName, document }) {
       const room = rooms.get(documentName);
       // Hocuspocus keeps the document when this hook throws. The object has no `message`, so nothing is logged.
-      if (room && isKept(room)) throw { reason: 'The room has changes that are not saved.' };
+      if (room && isKept(room)) throw { reason: 'The server still needs the document of the room.' };
       unloading.set(documentName, document);
     },
 
@@ -667,7 +854,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       if (room && room.document === document) {
         clearTimeout(room.retry);
         rooms.delete(documentName);
-        if (room.failure && room.record) {
+        if (room.failure && room.record && room.deleted === undefined) {
           log(`Everybody has left room ${room.id}, so the server has dropped the changes after revision ${room.record.revision}.`);
         }
       }
@@ -702,6 +889,7 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
       stopping = true;
       clearInterval(search);
       await searching;
+      await Promise.all(deletions);
       clearInterval(refresh);
       await lock.release();
       writer.dispose();

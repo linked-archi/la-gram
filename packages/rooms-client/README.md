@@ -18,6 +18,7 @@ ex:billing a am4:ApplicationComponent ;
 - [Join a room](#join-a-room)
 - [Change the model](#change-the-model)
 - [Create a room](#create-a-room)
+- [Delete a room](#delete-a-room)
 - [What the callbacks tell you](#what-the-callbacks-tell-you)
 - [What your program has to do itself](#what-your-program-has-to-do-itself)
 - [When the server refuses](#when-the-server-refuses)
@@ -186,6 +187,42 @@ ex:model a arch:Model ;
 A room's name has 200 characters at most (`MAX_ROOM_NAME`). `isRoomId`, `isRoomName` and `isServerUrl` check what
 somebody typed.
 
+## Delete a room
+
+`connection.deleteRoom()` has the server delete the room that your program is in, for everybody. The server deletes
+everything that it keeps of the room, tells the others, and ends their connections. Each store keeps the model that it
+has. This function deletes the room, and returns why if the room is not deleted:
+
+```ts
+import { DeleteRoomError, type RoomConnection } from '@linked.archi/rooms-client';
+
+/** Has the server delete the room. Returns nothing once the room is deleted, and the reason if it is not. */
+export async function deleteRoom(connection: RoomConnection): Promise<string | undefined> {
+  try {
+    await connection.deleteRoom();
+    return undefined;
+  } catch (err) {
+    if (err instanceof DeleteRoomError && err.fromServer) return `The server gives this reason: ${err.message}`;
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+```
+
+- **Ask your person first.** A deleted room does not come back, and everybody who is in it is out of it.
+- **Once the room is deleted**, your program is out of the room, as after `connection.leave()`, and its `onRefused` is
+  not called.
+- **Not every server does it.** `onRoom(room)` says so: `room.deletable` is true if the server deletes a room for
+  those who are in it. Without it, `deleteRoom()` fails at once, and so it does while the room is being created,
+  without a connection, and after `leave()`.
+- **The server can fail**, for example when it cannot delete the room's files. The error's `message` is then the
+  server's, and `fromServer` is true. The room goes on as it was.
+- **No answer within 30 seconds** (`deleteTimeout`) fails too. The room may be deleted then, or not. Your program
+  goes on waiting when it loses its connection, because its request may still reach the server, and it sends the
+  request once only. If the server deletes the room after `deleteRoom()` has failed, your program learns it as the
+  others do.
+- **The others** learn it through `onRefused`: `code` is `room-missing`, and `deleted` is set. `deleted.by` is the
+  `userName` of whoever deleted the room, if the server passed one on.
+
 ## What the callbacks tell you
 
 All of them are optional.
@@ -193,7 +230,7 @@ All of them are optional.
 | Callback | Called when | What to do |
 |---|---|---|
 | `onStatus(status)` | the connection is `connecting`, `connected` or `disconnected`. It is `connecting` before each try. The first call comes while `joinRoom` still runs, before your program has the connection. If your callback throws an error then, nothing shows it | show it. The client connects again by itself, and sends what your program changed meanwhile |
-| `onRoom(room)` | the server has accepted your program, at each connection. `room` has the room's name, the number of its last revision, and `saveFailed` if the last save failed | show the name |
+| `onRoom(room)` | the server has accepted your program, at each connection. `room` has the room's name, the number of its last revision, `saveFailed` if the last save failed, and `deletable` if the server [deletes a room](#delete-a-room) for those who are in it | show the name |
 | `onSynced({ adopted, damaged })` | the store follows the room, at each connection. `adopted` is true if the store has another model than before. `damaged` is true if a line of the room cannot be read | with `adopted`, read the whole model again. With `damaged`, do not correct what the model seems to lack: it is still in the room |
 | `onRemoteChange(change, by)` | the others have changed the model, and the store has the change. `change` has the triples `added` and `removed`, `by` the names of those who made it. Also when the store takes the room's model, before `onSynced`, with no name | show what is new |
 | `onCollisions(collisions, by)` | somebody else changed the same thing at the same moment, and one of the two changes was lost | tell your person if the change was theirs (`lost` is `own`) |
@@ -275,7 +312,7 @@ English:
 
 | `code` | Why | What to do |
 |---|---|---|
-| `room-missing` | the server has no room with this id | check the id and the server's address |
+| `room-missing` | the server has no room with this id. If `deleted` is set, somebody who was in the room [deleted it](#delete-a-room) | check the id and the server's address. After a deletion, save the model, or put it in a new room |
 | `room-exists` | a room with this id exists already | create the room with another id |
 | `invalid-room` | the name is longer than 200 characters | give a shorter name |
 | `protocol` | the client and the server speak different protocols, or what answers at the address is not a room server | update the older of the two. `protocols` lists what the server speaks |
@@ -299,9 +336,11 @@ starts:
 |---|---|---|
 | 0.7.0 and later | 2 | 0.1.0 and later |
 
+A server of 0.1.0 deletes no room for a client, so `room.deletable` is never set there ([Delete a room](#delete-a-room)).
+
 To try your program, start a server on your own computer with `npx @linked.archi/rooms-server`.
 
-**The server checks nobody.** Whoever reaches it can read and change every room on it. The server's README says
+**The server checks nobody.** Whoever reaches it can read, change and delete every room on it. The server's README says
 [how to run it for a team](https://github.com/linked-archi/la-gram/tree/main/packages/rooms-server#run-it-for-a-team).
 
 ## When something goes wrong

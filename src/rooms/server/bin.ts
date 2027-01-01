@@ -6,14 +6,15 @@
  * `server/collab-server.mjs` runs the same module from the source, so what a developer runs is what is published (key
  * design decision 163).
  *
- * The environment says where the server listens and where it keeps its rooms, `PORT`, `HOST` and `DATA_DIR`, and what
- * it takes at most, `MAX_TRIPLES`, `MAX_ROOMS` and `DELETE_AFTER_DAYS`. `USAGE` in `commands.ts` describes them.
+ * The environment says where the server listens and where it keeps its rooms, `PORT`, `HOST` and `DATA_DIR`, what it
+ * takes at most, `MAX_TRIPLES`, `MAX_ROOMS` and `DELETE_AFTER_DAYS`, and who can delete a room, `DELETABLE_BY`. `USAGE`
+ * in `commands.ts` describes them.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PROTOCOL } from '../protocol.js';
 import { runCommand } from './commands.js';
-import { describeLimits, type RoomLimits } from './limits.js';
+import { DELETABLE_BY, describeLimits, type DeletableBy, type RoomLimits } from './limits.js';
 import { LOG, startRoomServer } from './server.js';
 
 /** Port that la-gram looks for a room server on, unless the address of la-gram's page names another server. */
@@ -58,6 +59,20 @@ function wholeNumber(name: string, example: number): number | undefined {
 }
 
 /**
+ * Returns who can delete a room, as `DELETABLE_BY` says, or `undefined` if the variable is not set. Throws an error
+ * that says why if the value is none of the words that the variable takes.
+ */
+function deletableBy(): DeletableBy | undefined {
+  const value = setting('DELETABLE_BY');
+  if (value === undefined) return undefined;
+  const word = DELETABLE_BY.find((each) => each === value);
+  if (word === undefined) {
+    throw new Error(`DELETABLE_BY is "${value}", so the server does not start. Set DELETABLE_BY to ${DELETABLE_BY.join(' or to ')}.`);
+  }
+  return word;
+}
+
+/**
  * Returns the server's version, from the manifest of its package. The manifest is in the folder above the built
  * program's, or in `packages/rooms-server/` when Node runs this module from a checkout.
  */
@@ -81,6 +96,7 @@ async function serve(dataDir: string): Promise<void> {
     maxTriples: wholeNumber('MAX_TRIPLES', 20_000),
     maxRooms: wholeNumber('MAX_ROOMS', 1_000),
     deleteAfterDays: wholeNumber('DELETE_AFTER_DAYS', 14),
+    deletableBy: deletableBy(),
   };
   const server = await startRoomServer({ port: portToListenOn(), address: setting('HOST'), dataDir, ...limits });
   // The browser tests wait for `ws://` in this line before they connect.

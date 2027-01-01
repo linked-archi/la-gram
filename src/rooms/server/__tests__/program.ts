@@ -13,6 +13,7 @@ export interface Variables {
   MAX_TRIPLES?: string;
   MAX_ROOMS?: string;
   DELETE_AFTER_DAYS?: string;
+  DELETABLE_BY?: string;
 }
 
 /** A program that a test has started. */

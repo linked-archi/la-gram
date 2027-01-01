@@ -134,7 +134,15 @@ describe('the room server creates and joins rooms', () => {
     const { url } = await serve();
     const room = newId();
     const client = create(url, room, 'Review One');
-    expect(await messageOf(client, MESSAGES.room)).toEqual({ type: MESSAGES.room, id: room, name: 'Review One', revision: 0, stateVector: {} });
+    expect(await messageOf(client, MESSAGES.room)).toEqual({
+      type: MESSAGES.room,
+      id: room,
+      name: 'Review One',
+      revision: 0,
+      stateVector: {},
+      // The server deletes a room for a client that is in it (key design decision 191).
+      deletable: true,
+    });
   });
 
   it('refuses a join of a room that is being created, and accepts it once the first revision is saved', async () => {

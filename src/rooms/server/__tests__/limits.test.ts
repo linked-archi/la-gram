@@ -1,6 +1,6 @@
 /**
- * Tests what a room server takes at most, and the sentences that say so (key design decisions 187 to 189). People in a
- * room read these sentences, and the documentation quotes them.
+ * Tests what a room server takes at most, and the sentences that say so (key design decisions 187 to 189 and 191).
+ * People in a room read these sentences, and the documentation quotes them.
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MAX_TRIPLES, describeLimits, inDays, largestSize, tooLarge, tooManyRooms, tooManyTriples } from '../limits.js';
@@ -91,7 +91,15 @@ describe('the limits that are set', () => {
 
   it('are none when none is set', () => {
     expect(describeLimits({})).toEqual([]);
-    expect(describeLimits({ maxTriples: undefined, maxRooms: undefined, deleteAfterDays: undefined })).toEqual([]);
+    expect(describeLimits({ maxTriples: undefined, maxRooms: undefined, deleteAfterDays: undefined, deletableBy: undefined })).toEqual([]);
+  });
+
+  it('include who can delete a room while they are in it, if whoever runs the server has said so', () => {
+    expect(describeLimits({ deletableBy: 'nobody' })).toEqual(['Nobody who is in a room can delete it.']);
+    expect(describeLimits({ maxRooms: 50, deletableBy: 'everybody' })).toEqual([
+      'There can be 50 rooms at most.',
+      'Everybody who is in a room can delete it.',
+    ]);
   });
 
   it('have a number of days in words', () => {

@@ -8,7 +8,8 @@
  * - Hocuspocus carries the changes to and from the collaboration server.
  * - Yjs awareness tells each client who else is in the room: their name, colour, open view and selection.
  * - `../protocol.ts` describes what the client and the server say to each other besides Yjs's messages: the token
- *   that the client sends at every connection, the server's refusals, and the messages about saved revisions.
+ *   that the client sends at every connection, the server's refusals, the messages about saved revisions, and those
+ *   with which a client has the server delete its room.
  *
  * la-gram's own window (the canvas, the toolbar, the dialogs and the address bar) is handled in `start.ts`, which
  * creates and joins rooms through this module. Another editor that has only the kernel's `ObservableRdfStore` can
@@ -36,8 +37,10 @@ import {
   REFUSALS,
   isRoomId,
   isStateVector,
+  isUserName,
   readMessage,
   type CreatedMessage,
+  type DeleteRoomMessage,
   type Refusal,
   type RefusalCode,
   type RoomIntent,
@@ -63,6 +66,12 @@ export const ROOM_MESSAGE_TIMEOUT_MS = 10_000;
  * it can go on.
  */
 const CREATOR_RETRY_MS = 1_000;
+
+/**
+ * Longest wait for the server's answer to a request to delete the room, in milliseconds. The server first ends a save
+ * of the room that has begun, which takes longest for a large model on a slow disk.
+ */
+export const DELETE_ROOM_TIMEOUT_MS = 30_000;
 
 /**
  * The number that a Yjs sync message starts with, for the two kinds that this module reads. The package
@@ -134,6 +143,11 @@ export interface RoomInfo {
   revision: number;
   /** Set when the room's last save failed. */
   saveFailed?: SaveFailure;
+  /**
+   * True if the server deletes the room when a client that is in it asks for that, which
+   * {@link RoomConnection.deleteRoom} does. Left out otherwise.
+   */
+  deletable?: boolean;
 }
 
 /** A revision of the room that the server has saved. */
@@ -149,6 +163,26 @@ export interface RoomRefusal extends Refusal {
    * may not have them.
    */
   unsaved?: boolean;
+  /**
+   * Set if the client left because somebody who was in the room had the server delete it. The refusal's code is then
+   * `room-missing`. `by` is the name that this person showed in the room, and is left out if the server passed none on.
+   */
+  deleted?: { by?: string };
+}
+
+/** The error with which {@link RoomConnection.deleteRoom} rejects. Its message says why the room is not deleted. */
+export class DeleteRoomError extends Error {
+  /**
+   * True if the server wrote the message. A program that shows the message should say so, because the address of a
+   * room can name anybody's server.
+   */
+  readonly fromServer: boolean;
+
+  constructor(message: string, fromServer = false) {
+    super(message);
+    this.name = 'DeleteRoomError';
+    this.fromServer = fromServer;
+  }
 }
 
 /** Options for {@link joinRoom}. */
@@ -234,6 +268,11 @@ export interface RoomConnectionOptions {
    * ({@link ROOM_MESSAGE_TIMEOUT_MS}).
    */
   roomMessageTimeout?: number;
+  /**
+   * Longest wait for the server's answer to {@link RoomConnection.deleteRoom}, in milliseconds. 30,000 by default
+   * ({@link DELETE_ROOM_TIMEOUT_MS}).
+   */
+  deleteTimeout?: number;
 }
 
 /** A room that the client is in. */
@@ -266,6 +305,32 @@ export interface RoomConnection {
   readonly changes: RoomChanges;
   /** Stops following the room and closes the connection. The store keeps the model it has. Calling it again does nothing. */
   leave(): void;
+  /**
+   * Has the server delete the room, for everybody (key design decision 191). The server tells every client that is in
+   * the room, ends their connections, and deletes everything that it keeps of the room. Each client keeps the model
+   * that its store has. The other clients learn of the deletion through `onRefused`.
+   *
+   * Resolves once the server has deleted the room. This client is out of the room by then, as after {@link leave}, and
+   * its `onRefused` is not called.
+   *
+   * Rejects with a {@link DeleteRoomError} if the room is not deleted, or if the client cannot tell whether it is. The
+   * error's message is written for the person who asked:
+   * - the client is not in the room, has no connection to it at the moment, or is still creating it;
+   * - the server does not delete rooms for its clients ({@link RoomInfo.deletable} is not set);
+   * - the server could not delete the room, and says why;
+   * - the server did not answer within `deleteTimeout`;
+   * - the client left the room before the server answered.
+   *
+   * In the last two cases the server may still delete the room. If it does while this client is in the room, the
+   * client learns of it through `onRefused`, as the other clients do.
+   *
+   * A client that loses its connection goes on waiting for the answer, and connects again as usual. Its request may
+   * have reached the server, or the lost connection may still deliver it, so the client does not send the request a
+   * second time.
+   *
+   * A second call before the server has answered returns the promise of the first.
+   */
+  deleteRoom(): Promise<void>;
 }
 
 /** One Yjs document and its connection. A client that has to start over in a room starts a new session. */
@@ -307,6 +372,23 @@ interface Session {
   timer?: ReturnType<typeof setTimeout>;
   /** Timer of the wait before the client asks the server again. */
   retry?: ReturnType<typeof setTimeout>;
+  /**
+   * Set once the server has said that it has deleted the room. The server ends the connection next, which is then no
+   * lost connection to report.
+   */
+  ended?: boolean;
+}
+
+/** A request to delete the room that the server has not answered yet. */
+interface Deletion {
+  /** The number that the client gave the request, which the server repeats if it answers that the room is not deleted. */
+  readonly request: number;
+  /** What `deleteRoom` returned for the request. */
+  readonly promise: Promise<void>;
+  resolve(): void;
+  reject(reason: DeleteRoomError): void;
+  /** Timer of the wait for the server's answer. */
+  readonly timer: ReturnType<typeof setTimeout>;
 }
 
 /** Returns a document's state vector as the messages carry it. */
@@ -384,6 +466,7 @@ function readJson(text: string): Record<string, unknown> | undefined {
  */
 export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptions): RoomConnection {
   const timeout = options.roomMessageTimeout ?? ROOM_MESSAGE_TIMEOUT_MS;
+  const deleteTimeout = options.deleteTimeout ?? DELETE_ROOM_TIMEOUT_MS;
   /** What the client asks for at its next connection. A client that created the room joins it once it is saved. */
   let intent: RoomIntent = options.intent;
   /** Whether the server has accepted this client as the room's creator, and has not said yet that the room is saved. */
@@ -413,6 +496,12 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   let told: RoomChanges = options.intent === INTENTS.create ? CHANGES.waiting : CHANGES.saved;
   let color: string | undefined;
   let session: Session;
+  /** Whether the server has said that it deletes the room for a client that asks. */
+  let deletable = false;
+  /** The client's request to delete the room, until the server has answered it. */
+  let deletion: Deletion | undefined;
+  /** How many times the client has asked the server to delete the room. The last request has this number. */
+  let requests = 0;
 
   const report = (next: RoomStatus): void => {
     if (left || next === status) return;
@@ -495,18 +584,96 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     s.doc.destroy();
   };
 
+  /**
+   * Ends the wait for the server's answer to a request to delete the room: with the reason for which the room is not
+   * deleted, or without one once the room is deleted. Does nothing if the client waits for no such answer.
+   */
+  const settle = (error?: DeleteRoomError): void => {
+    const waiting = deletion;
+    if (!waiting) return;
+    deletion = undefined;
+    clearTimeout(waiting.timer);
+    if (error) waiting.reject(error);
+    else waiting.resolve();
+  };
+
   const leave = (): void => {
     if (left) return;
     left = true;
     watch.stop();
     close(session);
+    // The server may still delete the room, and this client would not hear of it.
+    if (deletion) {
+      settle(new DeleteRoomError('The room was left before the server answered, so it is not known whether the room is deleted.'));
+    }
   };
 
-  const leaveWith = (refusal: Refusal): void => {
+  const leaveWith = (refusal: RoomRefusal): void => {
     if (left) return;
     const allSaved = changes() === CHANGES.saved;
     leave();
     options.onRefused?.({ ...refusal, ...(allSaved ? {} : { unsaved: true }) });
+  };
+
+  /**
+   * Leaves a room that the server has deleted (key design decision 191). The client that asked for the deletion
+   * learns of it from `deleteRoom`, and every other client from `onRefused`.
+   *
+   * @param by The name that the person who deleted the room showed in the room, if the server passed one on.
+   */
+  const leaveDeleted = (by?: string): void => {
+    if (deletion) {
+      const waiting = deletion;
+      deletion = undefined;
+      clearTimeout(waiting.timer);
+      leave();
+      waiting.resolve();
+      return;
+    }
+    leaveWith({
+      code: REFUSALS.roomMissing,
+      message: `${by ?? 'Somebody'} deleted the room.`,
+      deleted: by ? { by } : {},
+    });
+  };
+
+  /**
+   * Returns whether the provider's socket is open. The provider keeps a message that it is given while its socket is
+   * not open, and sends the message once it has connected again, however much later that is.
+   */
+  const socketIsOpen = (s: Session): boolean =>
+    s.provider.configuration.websocketProvider.webSocket?.readyState === WebSocket.OPEN;
+
+  const deleteRoom = (): Promise<void> => {
+    if (deletion) return deletion.promise;
+    // The client asks only over a socket that is open, so that the provider never keeps the request for a later
+    // connection. A client can still count as accepted while its socket is closing: the provider closes a socket over
+    // which it has heard nothing for a while, and reports the end of the connection only once the socket has closed.
+    const reason = left
+      ? 'The room has been left, so it cannot be deleted from here.'
+      : !session.accepted || !socketIsOpen(session)
+        ? 'There is no connection to the room at the moment.'
+        : intent === INTENTS.create
+          ? 'The room is being created, so the server has nothing to delete yet.'
+          : !deletable
+            ? 'The server does not delete a room for the people in it.'
+            : undefined;
+    if (reason) return Promise.reject(new DeleteRoomError(reason));
+    let resolve: () => void = () => undefined;
+    let reject: (reason: DeleteRoomError) => void = () => undefined;
+    const promise = new Promise<void>((done, failed) => {
+      resolve = done;
+      reject = failed;
+    });
+    const timer = setTimeout(() => {
+      const waited = `The server has not answered within ${deleteTimeout / 1000} s`;
+      settle(new DeleteRoomError(`${waited}, so it is not known whether the room is deleted.`));
+    }, deleteTimeout);
+    const request = ++requests;
+    deletion = { request, promise, resolve, reject, timer };
+    const message: DeleteRoomMessage = { type: MESSAGES.deleteRoom, request, ...(isUserName(userName) ? { by: userName } : {}) };
+    session.provider.sendStateless(JSON.stringify(message));
+    return promise;
   };
 
   /** Starts the binding once the current connection has synced and the server has sent the `room` message. */
@@ -557,6 +724,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
         ...(typeof message.generation === 'string' ? { generation: message.generation } : {}),
         revision,
         ...(failure ? { saveFailed: failure } : {}),
+        ...(message.deletable === true ? { deletable: true } : {}),
       };
       name = room.name;
       if (room.generation !== undefined) generation = room.generation;
@@ -564,6 +732,10 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       if (!unsaved()) s.late = false;
       s.accepted = true;
       creating = intent === INTENTS.create;
+      deletable = room.deletable === true;
+      // A client that waits for the answer to its request to delete the room goes on waiting. This message says that
+      // the client has connected again and that the room is there, but the server may still get the request, because
+      // the connection that the client has lost can deliver the request late.
       options.onRoom?.(room);
       tell();
       ready(s);
@@ -581,6 +753,19 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     } else if (message?.type === MESSAGES.saveFailed) {
       const failure = readSaveFailure(message);
       if (failure) options.onSaveFailed?.(failure);
+    } else if (message?.type === MESSAGES.roomDeleted) {
+      s.ended = true;
+      const by = isUserName(message.by) ? message.by.trim() : undefined;
+      // Outside the provider's own call, as after a refusal.
+      setTimeout(() => {
+        if (s === session && !left) leaveDeleted(by);
+      }, 0);
+    } else if (message?.type === MESSAGES.deleteFailed) {
+      // The answer to an earlier request, for which the client has stopped waiting, says nothing about the request
+      // that the client waits for now.
+      if (!deletion || message.request !== deletion.request) return;
+      const reason = typeof message.message === 'string' && message.message.trim() ? message.message : 'The server gave no reason.';
+      settle(new DeleteRoomError(reason, true));
     }
   };
 
@@ -642,6 +827,8 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
 
   const refused = (reason: string): void => {
     const refusal = readRefusal(reason);
+    // The client lost its connection after it had asked the server to delete the room, and the server has deleted it.
+    if (deletion && refusal.code === REFUSALS.roomMissing) return leaveDeleted();
     if (goesOnCreating(refusal.code)) return;
     if (refusal.code !== REFUSALS.generation || unsaved()) return leaveWith(refusal);
     // The room has a new generation since this client was last in it (key design decision 140). The server saved
@@ -715,7 +902,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       token,
       WebSocketPolyfill: watch.WebSocket,
       onStatus: ({ status: next }) => {
-        if (s !== session) return;
+        if (s !== session || s.ended) return;
         if (next !== WebSocketStatus.Connected) {
           s.synced = false;
           s.accepted = false;
@@ -829,6 +1016,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       return changes();
     },
     leave,
+    deleteRoom,
   };
 }
 

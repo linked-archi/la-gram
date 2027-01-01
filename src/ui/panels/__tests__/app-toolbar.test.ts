@@ -353,6 +353,44 @@ describe('the room’s menu (key design decision 153)', () => {
     expect(copy.title).toBe(ADDRESS);
   });
 
+  it('has “Delete the room…” after “Leave the room” where the server deletes a room for the people in it (key design decision 191)', async () => {
+    const { bar } = await mount(2000);
+    bar.collab = { ...inRoom, address: ADDRESS, deletable: true };
+    await bar.updateComplete;
+    const seen = commands(bar);
+
+    const entries = await openMenu(bar);
+    expect(entries.map((entry) => entry.textContent!.trim())).toEqual(['Room details…', 'Copy address', 'Leave the room', 'Delete the room…']);
+    const entry = entries[3]!;
+    expect(entry.disabled).toBe(false);
+    expect(entry.hasAttribute('title')).toBe(false);
+    entry.click();
+    await bar.updateComplete;
+    // The choice closes the menu. la-gram asks before it has the server delete the room.
+    expect($(bar, '.dropdown.room')).toBeNull();
+    expect(seen).toEqual([{ command: 'delete-room' }]);
+  });
+
+  it('greys “Delete the room…” out, and says why, until the server has saved the room and while the window has no connection', async () => {
+    const { bar } = await mount(2000);
+    bar.collab = { ...inRoom, peers: [], deletable: true };
+    await bar.updateComplete;
+    const entry = (await openMenu(bar)).find((button) => button.dataset.command === 'delete-room')!;
+    expect(entry.disabled).toBe(true);
+    expect(entry.title).toBe('The room is being created. It can be deleted once the server has saved the room.');
+
+    bar.collab = { ...inRoom, status: 'disconnected', peers: [], address: ADDRESS, deletable: true };
+    await bar.updateComplete;
+    expect(entry.disabled).toBe(true);
+    expect(entry.title).toBe('This window has no connection to the room at the moment, so it cannot delete the room.');
+
+    // The entry can be chosen as soon as the connection is back, in the menu that is open.
+    bar.collab = { ...inRoom, address: ADDRESS, deletable: true };
+    await bar.updateComplete;
+    expect(entry.disabled).toBe(false);
+    expect(entry.hasAttribute('title')).toBe(false);
+  });
+
   it('closes with Esc, which puts the focus back on the room’s name, and with the room', async () => {
     const { bar } = await mount(2000);
     bar.collab = { ...inRoom, address: ADDRESS };
