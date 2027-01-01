@@ -5,8 +5,8 @@ architecture model at the same time ([Collaboration](https://app.linked.archi/la
 The server holds the model of each room, passes every change to the others in the room, and saves the model in
 files.
 
-**The server checks nobody.** Whoever reaches its port can read, change and empty every room. That is why it
-listens only on the computer that it runs on, until you tell it otherwise. For a team, put a proxy in front of it
+**The server checks nobody.** Whoever reaches its port can read, change, empty and delete every room. That is why
+it listens only on the computer that it runs on, until you tell it otherwise. For a team, put a proxy in front of it
 that lets only the team in ([Run it for a team](#run-it-for-a-team)).
 
 - [Try it](#try-it)
@@ -51,6 +51,7 @@ The settings are environment variables:
 | `MAX_TRIPLES` | the largest number of triples that the model of a room can have. A larger model needs [more memory](#how-much-memory-it-needs) | `100000` |
 | `MAX_ROOMS` | the largest number of rooms on the server | no limit |
 | `DELETE_AFTER_DAYS` | the number of days after which the server deletes a room that nobody has changed | rooms are not deleted |
+| `DELETABLE_BY` | who can delete a room while they are in it, with *Delete the room…* in la-gram: `everybody` or `nobody` | `everybody` |
 
 With another `HOST`, the server says what that means:
 
@@ -60,8 +61,8 @@ $ PORT=4000 HOST=0.0.0.0 DATA_DIR=/srv/rooms npx @linked.archi/rooms-server
 [rooms-server] Whoever can reach this port can read and change every room, because the server checks nobody.
 ```
 
-The last three settings are limits, for a server that many people can reach. The server also says which of them you have
-set:
+`MAX_TRIPLES`, `MAX_ROOMS` and `DELETE_AFTER_DAYS` are limits, for a server that many people can reach. The server also
+says which of them you have set:
 
 ```console
 $ MAX_TRIPLES=20000 MAX_ROOMS=1000 DELETE_AFTER_DAYS=14 DATA_DIR=/srv/rooms npx @linked.archi/rooms-server
@@ -75,6 +76,12 @@ large reads *The model has 55,909 triples, and this server takes 20,000 at most.
 
 **A deleted room does not come back.** If the server has rooms already, make [a copy of them](#back-up-the-rooms) before
 you set `DELETE_AFTER_DAYS`. The server deletes the old ones as soon as it has started.
+
+**Everybody who is in a room can delete it**, with *Delete the room…* in the room's menu of la-gram. The server checks
+nobody, and whoever is in a room can empty it anyway. So a person who shared a model by mistake can take it back without
+writing to you. If rooms are to be deleted only by their age and by you, set `DELETABLE_BY=nobody`. la-gram's menu then
+has no such entry. [Deleting a room](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#deleting-a-room) in
+*Hosting la-gram* says what the server does when somebody deletes a room.
 
 ## How much memory it needs
 
@@ -278,6 +285,9 @@ la-gram 0.6.0 and earlier speak protocol 1, and this server refuses them. Those 
 room as connected, but nothing that somebody changes there reaches the others. So when you replace a server from before
 la-gram 0.7.0, ask everybody to reload la-gram's page, or to update the desktop app.
 
+*Delete the room…* needs a la-gram and a server that both know it. If one of the two is an earlier version, la-gram's
+menu has no such entry, and everything else works as before.
+
 Other programs join a room with [`@linked.archi/rooms-client`](https://github.com/linked-archi/la-gram/tree/main/packages/rooms-client).
 It has la-gram's version number.
 
@@ -292,6 +302,7 @@ a new la-gram comes out, everybody can always join.
 | `Port 1234 is already in use, so the server does not start.` | another program has the port, perhaps another rooms-server | stop that program, or set `PORT` to another port |
 | `This computer has no address …, so the server does not start.` | `HOST` is not an address of this computer. Some shells and tools set `HOST` to the computer's name | set `HOST` to `127.0.0.1` or to `0.0.0.0` |
 | `MAX_TRIPLES is "20,000", so the server does not start.` | a limit is a whole number from 1, without commas, spaces or a unit | write `20000` |
+| `DELETABLE_BY is "no", so the server does not start.` | the setting takes one of two words | write `everybody` or `nobody` |
 | `The data folder … is in use by process …` | another server uses the folder, or the last one was killed less than 30 seconds ago | stop the other server. After a kill, start the server again half a minute later, or leave it to the container's restart policy |
 | `EACCES: permission denied, mkdir '/data/rooms'` | the folder that you mounted at `/data` belongs to another user | `sudo chown 1000:1000` for that folder |
 | The rooms are gone after you replaced the container | the old container had no volume at `/data` | start it with `--volume rooms:/data` |
@@ -303,6 +314,8 @@ a new la-gram comes out, everybody can always join.
 | la-gram says *This server takes … rooms at most, and it has that many now.* | the server has as many rooms as `MAX_ROOMS` allows | [delete](#commands) a room that nobody needs, or start the server again with a higher number |
 | la-gram shows *not saved*, and the log says `Room … is not saved. The model has …` | the people in the room have made its model larger than the server takes | ask them to keep la-gram open, and start the server again with a higher `MAX_TRIPLES`. Their windows connect again and send their changes. Or they make the model smaller |
 | `Everybody has left room …, so the server has dropped the changes after revision …` | the room was still too large to be saved when the last person left | the room has its last saved revision. Whoever saved the model to a file can share it as a new room |
+| `Room … is deleted, because somebody in it asked the server to delete it.` | somebody chose *Delete the room…* in la-gram | nothing. If only you are to delete rooms, set `DELETABLE_BY=nobody` |
+| The room's menu of la-gram has no *Delete the room…* | the server is set to `DELETABLE_BY=nobody`, or the server or that la-gram is an earlier version | delete the room with [`delete`](#commands), or update the older of the two |
 | `Room … is deleted, because nobody has changed it for … days.` right after the server has started | the days on which the server did not run count too | put the room back with [`restore`](#back-up-the-rooms) |
 | `WebSocket error for peer`, `Max payload size exceeded` and a stack trace | somebody sent more at once than the server takes, such as a very large model. la-gram has told that person why. The server goes on for the others | nothing, or start the server again with a higher `MAX_TRIPLES` |
 | The container's log has the server's first line again and again, and nothing says why | the server needed more memory than the container has. Docker then ends it without a word, and the restart policy starts it again | give the container [more memory](#how-much-memory-it-needs), or set a lower `MAX_TRIPLES` |

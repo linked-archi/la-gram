@@ -53,6 +53,7 @@ export const USAGE = [
   '  MAX_TRIPLES             largest number of triples in the model of a room. Default: 100000',
   '  MAX_ROOMS               largest number of rooms. Default: no limit',
   '  DELETE_AFTER_DAYS       number of days after which a room that nobody has changed is deleted. Default: never',
+  '  DELETABLE_BY            who can delete a room while they are in it: everybody or nobody. Default: everybody',
 ].join('\n');
 
 /** Number of arguments of each command after its name. */

@@ -21,8 +21,10 @@ import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js'
 import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { INTENTS, MESSAGES, PROTOCOL, REFUSALS, ROOM_ID, newRoomId, type RoomIntent, type SaveFailure } from '../../protocol.js';
 import { nodeFiles, type RoomFiles } from '../../server/files.js';
+import type { DeletableBy } from '../../server/limits.js';
 import { startRoomServer, type RoomServer } from '../../server/server.js';
 import {
+  DeleteRoomError,
   isServerUrl,
   joinRoom,
   type RoomChanges,
@@ -116,7 +118,7 @@ function gatedSaves(): { files: RoomFiles; hold: () => void; release: () => void
 }
 
 /** Starts la-gram's room server on a free port, or on `port`, and returns its addresses and data folder. */
-async function serve(more: { dataDir?: string; port?: number; files?: RoomFiles } = {}) {
+async function serve(more: { dataDir?: string; port?: number; files?: RoomFiles; deletableBy?: DeletableBy } = {}) {
   const dataDir = more.dataDir ?? (await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')));
   if (!more.dataDir) folders.push(dataDir);
   const server = await startRoomServer({
@@ -126,6 +128,7 @@ async function serve(more: { dataDir?: string; port?: number; files?: RoomFiles 
     stopOnSignals: false,
     log: () => undefined,
     ...(more.files ? { files: more.files } : {}),
+    ...(more.deletableBy ? { deletableBy: more.deletableBy } : {}),
   });
   servers.push(server);
   return { server, dataDir, url: `ws://127.0.0.1:${server.port}`, http: `http://127.0.0.1:${server.port}` };
@@ -219,12 +222,12 @@ function client() {
 }
 
 /** Creates a room with Ana's model on a new server, which `more` can configure, and waits for its first revision. */
-async function sharedByAna(more: { files?: RoomFiles } = {}) {
+async function sharedByAna(more: { files?: RoomFiles } = {}, options: Partial<RoomConnectionOptions> = {}) {
   const served = await serve(more);
   const ana = client();
   ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
   const room = newRoomId();
-  const anaRoom = ana.open(served.url, room, INTENTS.create, 'Ana');
+  const anaRoom = ana.open(served.url, room, INTENTS.create, 'Ana', options);
   await eventually(() => expect(ana.saves).toHaveLength(1));
   return { ...served, ana, anaRoom, room };
 }
@@ -245,7 +248,7 @@ describe('a room used without la-gram’s window', () => {
     expect(model.length).toBeGreaterThan(0);
     expect(await ana.whenSynced()).toBe(false);
     expect(ana.statuses).toContain('connected');
-    expect(ana.rooms[0]).toEqual({ id: room, name: 'Shop', revision: 0 });
+    expect(ana.rooms[0]).toEqual({ id: room, name: 'Shop', revision: 0, deletable: true });
     expect(ana.saves[0]).toMatchObject({ revision: 1 });
     expect(anaRoom.name).toBe('Shop');
     expect(await savedTriples(http, room)).toEqual(model);
@@ -906,6 +909,347 @@ describe('a client that the server refuses', () => {
     expect(ana.refusals[0]).toMatchObject({ code: REFUSALS.roomMissing, unsaved: true });
     expect(ben.refusals[0]).toMatchObject({ code: REFUSALS.roomMissing });
     expect(ben.refusals[0]!.unsaved).toBeUndefined();
+  });
+});
+
+describe('a client that has the server delete its room (key design decision 191)', () => {
+  /** Returns file operations for a server that waits where it deletes a room's folder, until `release` is called. */
+  function heldDeletion(): { files: RoomFiles; deleting: Promise<void>; release: () => void } {
+    let begin: () => void = () => undefined;
+    let release: () => void = () => undefined;
+    const deleting = new Promise<void>((resolve) => (begin = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    releases.push(release);
+    const files: RoomFiles = {
+      ...nodeFiles,
+      async removeDir(dir) {
+        begin();
+        await released;
+        return nodeFiles.removeDir(dir);
+      },
+    };
+    return { files, deleting, release };
+  }
+
+  /** Creates a room with Ana's model. Ana reaches the server through a proxy, so that a test can cut her connection. */
+  async function sharedThroughProxy(more: { files?: RoomFiles } = {}, options: Partial<RoomConnectionOptions> = {}) {
+    const served = await serve(more);
+    const proxy = await proxyTo(served.server.port);
+    const ana = client();
+    ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
+    const room = newRoomId();
+    const anaRoom = ana.open(proxy.url, room, INTENTS.create, 'Ana', options);
+    await eventually(() => expect(ana.saves).toHaveLength(1));
+    return { ...served, proxy, ana, anaRoom, room };
+  }
+
+  /** Returns the error with which a promise rejects. */
+  const errorOf = (promise: Promise<unknown>): Promise<unknown> =>
+    promise.then(
+      () => Promise.reject(new Error('The promise did not reject.')),
+      (error: unknown) => error,
+    );
+
+  it('deletes the room for everybody: the client that asked is told by deleteRoom, and each other client why it left', async () => {
+    const { url, http, ana, anaRoom, room } = await sharedByAna();
+    const ben = client();
+    ben.open(url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+    const model = ana.keys();
+    // The server says that it deletes rooms, to a client that creates a room as to one that joins.
+    expect(ana.rooms[0]).toMatchObject({ revision: 0, deletable: true });
+    expect(ben.rooms[0]).toMatchObject({ revision: 1, deletable: true });
+
+    await anaRoom.deleteRoom();
+    // Ana is out of the room as after `leave`, and is told nothing else.
+    expect(anaRoom.presence()).toEqual([]);
+    expect(ana.refusals).toEqual([]);
+    await eventually(() =>
+      expect(ben.refusals).toEqual([{ code: REFUSALS.roomMissing, message: 'Ana deleted the room.', deleted: { by: 'Ana' } }]),
+    );
+    // The end of the connection of a deleted room is no lost connection.
+    for (const each of [ana, ben]) expect(each.statuses).not.toContain('disconnected');
+    // Each keeps the model that it had.
+    expect(ana.keys()).toEqual(model);
+    expect(ben.keys()).toEqual(model);
+
+    expect((await fetch(`${http}/rooms/${room}`)).status).toBe(404);
+    const cleo = client();
+    cleo.open(url, room, INTENTS.join, 'Cleo');
+    await eventually(() => expect(cleo.refusals).toHaveLength(1));
+    expect(cleo.refusals[0]).toEqual({ code: REFUSALS.roomMissing, message: `No room with the id ${room} has been created.` });
+    // Nobody connects again.
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect([ana, ben, cleo].map((each) => each.refusals.length)).toEqual([0, 1, 1]);
+  });
+
+  it('gives the same promise to a second call before the server has answered', async () => {
+    const { anaRoom } = await sharedByAna();
+    const first = anaRoom.deleteRoom();
+    expect(anaRoom.deleteRoom()).toBe(first);
+    await first;
+  });
+
+  it('tells the others no name when the person who asked has none', async () => {
+    const { url, room } = await sharedByAna();
+    const guest = client();
+    const guestRoom = guest.open(url, room, INTENTS.join, '  ');
+    await guest.whenSynced();
+    const ben = client();
+    ben.open(url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+    await guestRoom.deleteRoom();
+    await eventually(() =>
+      expect(ben.refusals).toEqual([{ code: REFUSALS.roomMissing, message: 'Somebody deleted the room.', deleted: {} }]),
+    );
+  });
+
+  it('says that the client holds changes that the server had not saved when the room was deleted', async () => {
+    /** While `full` is set, the server cannot write, as on a full disk. */
+    const disk = { full: false };
+    releases.push(() => (disk.full = false));
+    const files: RoomFiles = {
+      ...nodeFiles,
+      async write(file, content) {
+        if (disk.full) throw Object.assign(new Error(`ENOSPC: no space left on device, write '${file}'`), { code: 'ENOSPC' });
+        return nodeFiles.write(file, content);
+      },
+    };
+    const { url, ana, room } = await sharedByAna({ files });
+    const ben = client();
+    const benRoom = ben.open(url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+    // From here on every save of the server fails at once. The test does not hold a save back instead, because the
+    // server ends a save that has begun before it deletes the room.
+    disk.full = true;
+    ana.elements.createElement(TYPE, MODEL, { label: 'Not saved by the server' });
+    await eventually(() => expect(ben.keys()).toEqual(ana.keys()));
+    await benRoom.deleteRoom();
+    await eventually(() => expect(ana.refusals).toHaveLength(1));
+    expect(ana.refusals[0]).toEqual({ code: REFUSALS.roomMissing, message: 'Ben deleted the room.', deleted: { by: 'Ben' }, unsaved: true });
+  });
+
+  it('does not ask a server that deletes no room for its clients, and says so', async () => {
+    const { url, http } = await serve({ deletableBy: 'nobody' });
+    const ana = client();
+    ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
+    const room = newRoomId();
+    const anaRoom = ana.open(url, room, INTENTS.create, 'Ana');
+    await eventually(() => expect(ana.saves).toHaveLength(1));
+    expect(ana.rooms[0]).toEqual({ id: room, name: 'Shop', revision: 0 });
+
+    const error = await errorOf(anaRoom.deleteRoom());
+    expect(error).toBeInstanceOf(DeleteRoomError);
+    expect(error).toMatchObject({ message: 'The server does not delete a room for the people in it.', fromServer: false });
+    expect((await fetch(`${http}/rooms/${room}`)).status).toBe(200);
+    expect(anaRoom.presence()).toHaveLength(1);
+  });
+
+  it('does not ask while the room is being created, after it has left the room, or without a connection', async () => {
+    const { files, saving, release } = heldSaves();
+    const served = await serve({ files });
+    const proxy = await proxyTo(served.server.port);
+    const ana = client();
+    ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
+    const anaRoom = ana.open(proxy.url, newRoomId(), INTENTS.create, 'Ana');
+    await saving;
+    expect(await errorOf(anaRoom.deleteRoom())).toMatchObject({
+      message: 'The room is being created, so the server has nothing to delete yet.',
+      fromServer: false,
+    });
+    release();
+    await eventually(() => expect(ana.saves).toHaveLength(1));
+
+    proxy.block();
+    await eventually(() => expect(ana.statuses.at(-1)).not.toBe('connected'));
+    expect(await errorOf(anaRoom.deleteRoom())).toMatchObject({ message: 'There is no connection to the room at the moment.' });
+
+    anaRoom.leave();
+    expect(await errorOf(anaRoom.deleteRoom())).toMatchObject({ message: 'The room has been left, so it cannot be deleted from here.' });
+  });
+
+  it('does not ask while its socket is closing, so that no request waits for its next connection', async () => {
+    // Records the sockets that the clients open. The room client extends the platform's class when it joins a room.
+    const Platform = globalThis.WebSocket;
+    const sockets: WebSocket[] = [];
+    class Recorded extends Platform {
+      constructor(...args: ConstructorParameters<typeof WebSocket>) {
+        super(...args);
+        sockets.push(this);
+      }
+    }
+    globalThis.WebSocket = Recorded;
+    try {
+      const { proxy, ana, anaRoom, http, url, room } = await sharedThroughProxy({}, { deleteTimeout: 300 });
+      const ben = client();
+      ben.open(url, room, INTENTS.join, 'Ben');
+      await ben.whenSynced();
+      // Nothing that Ana sends reaches the server, and her socket is closing. A socket closes in this way when the
+      // provider has heard nothing over it for 30 seconds. Until the socket has closed, the client counts as connected.
+      proxy.hold();
+      sockets[0]!.close();
+      expect(sockets[0]!.readyState).toBe(WebSocket.CLOSING);
+      expect(ana.statuses.at(-1)).toBe('connected');
+      expect(await errorOf(anaRoom.deleteRoom())).toMatchObject({
+        message: 'There is no connection to the room at the moment.',
+        fromServer: false,
+      });
+
+      // Ana loses the connection and gets a new one. The provider has no request to send over it.
+      proxy.block();
+      proxy.notice();
+      proxy.release();
+      proxy.unblock();
+      await eventually(() => expect(ana.rooms).toHaveLength(2));
+      // The server saves the room 1.5 seconds after a change, which it would not do for a room that it had deleted.
+      ana.elements.createElement(TYPE, MODEL, { label: 'Made after the connection came back' });
+      await eventually(() => expect(ana.saves).toHaveLength(2));
+      expect((await fetch(`${http}/rooms/${room}`)).status).toBe(200);
+      expect([ana.refusals, ben.refusals]).toEqual([[], []]);
+    } finally {
+      globalThis.WebSocket = Platform;
+    }
+  });
+
+  it('passes on the words of a server that could not delete the room, and stays in the room', async () => {
+    const files: RoomFiles = {
+      ...nodeFiles,
+      async remove(file) {
+        if (!file.endsWith('room.json')) return nodeFiles.remove(file);
+        throw Object.assign(new Error(`EACCES: permission denied, unlink '${file}'`), { code: 'EACCES' });
+      },
+    };
+    const { url, ana, anaRoom, room } = await sharedByAna({ files });
+    const ben = client();
+    ben.open(url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+
+    const error = await errorOf(anaRoom.deleteRoom());
+    expect(error).toBeInstanceOf(DeleteRoomError);
+    expect(error).toMatchObject({
+      message: "The server could not delete the room. The server's file system answered EACCES.",
+      fromServer: true,
+    });
+    expect([ana.refusals, ben.refusals]).toEqual([[], []]);
+    ana.elements.createElement(TYPE, MODEL, { label: 'Made after the deletion failed' });
+    await eventually(() => expect(ben.keys()).toEqual(ana.keys()));
+    // The client can ask again.
+    expect(await errorOf(anaRoom.deleteRoom())).toMatchObject({ fromServer: true });
+  });
+
+  it('learns at its next connection that the room is deleted, when its connection ended before the server’s answer came', async () => {
+    const { files, deleting, release } = heldDeletion();
+    const { proxy, ana, anaRoom, http, room } = await sharedThroughProxy({ files });
+    const deleted = anaRoom.deleteRoom();
+    await deleting;
+    // The server does not notice, and sends its answer to a connection that Ana no longer has.
+    proxy.cut();
+    release();
+    await deleted;
+    expect(ana.refusals).toEqual([]);
+    expect(anaRoom.presence()).toEqual([]);
+    expect((await fetch(`${http}/rooms/${room}`)).status).toBe(404);
+  });
+
+  it('goes on waiting when it has connected again, and cannot say whether the room is deleted when its request was lost', async () => {
+    const { proxy, ana, anaRoom, http, room } = await sharedThroughProxy({}, { deleteTimeout: 4_000 });
+    proxy.hold();
+    let answered = false;
+    const deleted = errorOf(anaRoom.deleteRoom()).finally(() => (answered = true));
+    // The request is lost with the connection.
+    proxy.cut();
+    proxy.notice();
+    proxy.release();
+    // Ana is in the room again. That the server says so is no answer: it may still get a request that is on its way.
+    await eventually(() => expect(ana.rooms).toHaveLength(2));
+    expect(answered).toBe(false);
+    expect(await deleted).toMatchObject({
+      message: 'The server has not answered within 4 s, so it is not known whether the room is deleted.',
+      fromServer: false,
+    });
+    expect(ana.refusals).toEqual([]);
+    expect((await fetch(`${http}/rooms/${room}`)).status).toBe(200);
+    // She can ask once more.
+    await anaRoom.deleteRoom();
+    expect((await fetch(`${http}/rooms/${room}`)).status).toBe(404);
+  });
+
+  it('is told by deleteRoom that the room is deleted when its request reaches the server after it has connected again', async () => {
+    const { proxy, ana, anaRoom, http, room } = await sharedThroughProxy();
+    // Ana's connection stalls with her request in it, and she connects again before the server gets the request.
+    proxy.holdOpen();
+    const outcome = anaRoom.deleteRoom().then(
+      () => 'deleted',
+      (error: Error) => error.message,
+    );
+    await eventually(() => expect(proxy.holds(MESSAGES.deleteRoom)).toBe(true));
+    proxy.cut();
+    await eventually(() => expect(ana.rooms).toHaveLength(2));
+    proxy.release();
+    expect(await outcome).toBe('deleted');
+    // She is not told a second time, as the others in the room would be.
+    expect(ana.refusals).toEqual([]);
+    expect(anaRoom.presence()).toEqual([]);
+    expect((await fetch(`${http}/rooms/${room}`)).status).toBe(404);
+  });
+
+  it('does not take the answer to a request that it has stopped waiting for as the answer to its next request', async () => {
+    let reach: () => void = () => undefined;
+    let release: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    releases.push(release);
+    /** Set until the server has tried to delete the room once. That time it waits, and then cannot delete the room. */
+    let first = true;
+    const files: RoomFiles = {
+      ...nodeFiles,
+      async remove(file) {
+        if (!first || !file.endsWith('room.json')) return nodeFiles.remove(file);
+        first = false;
+        reach();
+        await released;
+        throw Object.assign(new Error(`EACCES: permission denied, unlink '${file}'`), { code: 'EACCES' });
+      },
+    };
+    const { http, ana, anaRoom, room } = await sharedByAna({ files }, { deleteTimeout: 2_000 });
+    const unanswered = errorOf(anaRoom.deleteRoom());
+    await reached;
+    expect(await unanswered).toMatchObject({
+      message: 'The server has not answered within 2 s, so it is not known whether the room is deleted.',
+    });
+    // Ana asks again. Only then does the server answer her first request, which it could not do.
+    const outcome = anaRoom.deleteRoom().then(
+      () => 'deleted',
+      (error: Error) => error.message,
+    );
+    release();
+    expect(await outcome).toBe('deleted');
+    expect(ana.refusals).toEqual([]);
+    expect((await fetch(`${http}/rooms/${room}`)).status).toBe(404);
+  });
+
+  it('stops waiting for a server that does not answer, and is told like everybody else if the server deletes the room later', async () => {
+    const { proxy, ana, anaRoom } = await sharedThroughProxy({}, { deleteTimeout: 300 });
+    proxy.hold();
+    expect(await errorOf(anaRoom.deleteRoom())).toMatchObject({
+      message: 'The server has not answered within 0.3 s, so it is not known whether the room is deleted.',
+      fromServer: false,
+    });
+    expect(ana.refusals).toEqual([]);
+    proxy.release();
+    await eventually(() =>
+      expect(ana.refusals).toEqual([{ code: REFUSALS.roomMissing, message: 'Ana deleted the room.', deleted: { by: 'Ana' } }]),
+    );
+  });
+
+  it('cannot say whether the room is deleted when it leaves the room before the server has answered', async () => {
+    const { proxy, anaRoom } = await sharedThroughProxy();
+    proxy.hold();
+    const deleted = errorOf(anaRoom.deleteRoom());
+    anaRoom.leave();
+    expect(await deleted).toMatchObject({
+      message: 'The room was left before the server answered, so it is not known whether the room is deleted.',
+    });
   });
 });
 

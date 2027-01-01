@@ -15,7 +15,8 @@
  * address is the invitation (key design decisions 135, 136 and 146).
  *
  * A room is joined by its address alone. In a room, the toolbar's button opens the room's menu: "Room details…",
- * "Copy address" and "Leave the room" (key design decision 153).
+ * "Copy address" and "Leave the room" (key design decision 153). On a server that deletes a room for the people in it,
+ * the menu also has "Delete the room…" (key design decision 191).
  *
  * The pieces:
  *
@@ -43,6 +44,7 @@ import { ObservableRdfStore, type StoreChange } from '@linked.archi/kernel/rdf-e
 import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import {
+  DeleteRoomError,
   INTENTS,
   MAX_ROOM_NAME,
   PROTOCOL,
@@ -152,6 +154,8 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   let roomName: string | undefined;
   /** Whether the room has a saved revision, so that its address can be given to others. */
   let roomExists = false;
+  /** Whether the room's server deletes the room for somebody who is in it (key design decision 191). */
+  let roomDeletable = false;
   /** Whether the window creates the room that it is in. If not, it joined the room. */
   let creates = false;
   /**
@@ -200,6 +204,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
       ...(state?.noteMore ? { noteMore: state.noteMore } : {}),
       ...(state ? { detail: state.detail } : {}),
       ...(roomId && roomExists ? { address: invitation(roomId) } : {}),
+      ...(roomId && roomDeletable ? { deletable: true } : {}),
     };
   };
 
@@ -377,6 +382,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     roomId = id;
     roomName = name || undefined;
     roomExists = false;
+    roomDeletable = false;
     creates = intent === INTENTS.create;
     app.collaborationRoom = id;
     app.collaborationRoomName = roomName ?? id;
@@ -485,6 +491,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         cover?.answered();
         roomName = room.name || undefined;
         app.collaborationRoomName = roomName ?? id;
+        roomDeletable = room.deletable === true;
         saveFailed = room.saveFailed;
         // The window that created the room learns here that the room is saved, if it had lost its connection before.
         if (hasModel && room.revision > 0) onExists();
@@ -512,6 +519,8 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
       onRefused: (refusal) => {
         const wasInRoom = roomExists;
         leave();
+        // The address of a room that somebody has deleted leads nowhere, so a reload must not try it.
+        if (refusal.deleted) removeFromAddressBar();
         if (wasInRoom) void offerWaysOn(id, refusal);
         else report(refusal, intent, id);
       },
@@ -531,6 +540,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     roomId = undefined;
     roomName = undefined;
     roomExists = false;
+    roomDeletable = false;
     creates = false;
     app.collaborationRoom = undefined;
     app.collaborationRoomName = undefined;
@@ -592,8 +602,13 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         `You can save the model with them as a file, ${create ? 'share it as a new room, ' : ''}or join the room again without them.`,
       ];
     }
+    const why = refusal.deleted
+      ? [`${refusal.deleted.by ?? 'Somebody'} deleted the room.`]
+      : code === REFUSALS.roomMissing
+        ? [`The server at ${serverUrl} no longer has the room.`]
+        : reasonsOf(refusal, id);
     return [
-      ...(code === REFUSALS.roomMissing ? [`The server at ${serverUrl} no longer has the room.`] : reasonsOf(refusal, id)),
+      ...why,
       'The model is still in this window, which is no longer in the room.',
       `You can save the model as a file${create ? ', or share it as a new room' : ''}${join ? ', or join the room again' : ''}.`,
     ];
@@ -710,6 +725,55 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     ui.report(`You left the room "${label}". This window keeps the model as a copy of your own, and what you change in it stays here.`);
   };
 
+  /**
+   * "Delete the room…": the server deletes the room for everybody, and each window keeps the model that it has (Req
+   * 7.11, key design decision 191). la-gram asks first, because a deleted room cannot be brought back.
+   */
+  const deleteRoom = async (): Promise<void> => {
+    const room = connection;
+    if (!roomId || !room) return;
+    // The toolbar greys the entry out in the first two cases, and has no entry in the third. All three are checked
+    // again, because the room's state can change between the moment that the menu opens and the choice.
+    if (!roomExists) {
+      ui.report('The room is being created. It can be deleted once the server has saved the room.', 'warning');
+      return;
+    }
+    if (status !== 'connected') {
+      ui.report('This window has no connection to the room at the moment, so it cannot delete the room.', 'warning');
+      return;
+    }
+    if (!roomDeletable) {
+      ui.report('The server does not delete a room for the people in it.', 'warning');
+      return;
+    }
+    const label = roomName ?? roomId;
+    // Only the host is shown, as the browser reads it, because the rest of the address can hold any words (key design
+    // decision 184).
+    const sure = await domDialogs.confirm(
+      'Delete the room',
+      `Delete the room "${label}"? The server at ${new URL(serverUrl).host} deletes the room for everybody, and its address stops working. ` +
+        'This cannot be undone. Every window that is in the room keeps the model.',
+      { confirmLabel: 'Delete the room', danger: true },
+    );
+    // The window can be out of the room by the time the person answers, if somebody else deleted the room meanwhile.
+    if (!sure || connection !== room) return;
+    try {
+      await room.deleteRoom();
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      // A link can name any server, so the dialog says when the words are the server's own (key design decision 185).
+      const fromServer = err instanceof DeleteRoomError && err.fromServer;
+      void tell('Cannot delete the room', fromServer ? [`The server at ${serverUrl} gives this reason:`, reason] : [reason]);
+      return;
+    }
+    // The connection has left the room by itself. The window follows, unless it is in another room by now.
+    if (connection === room) {
+      leave();
+      removeFromAddressBar();
+    }
+    ui.report(`The room "${label}" is deleted. This window keeps the model as a copy of your own.`);
+  };
+
   /** The toolbar's commands: "Share" outside a room, and the entries of the room's menu inside one. */
   const onRequest = (event: { detail?: Record<string, unknown> }): void => {
     switch (event.detail?.request) {
@@ -725,6 +789,9 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         return;
       case 'leave-room':
         void leaveRoom();
+        return;
+      case 'delete-room':
+        void deleteRoom();
         return;
     }
   };

@@ -569,8 +569,11 @@ export class RoomStorage {
    * folder is deleted as well, unless it holds a file that is not the server's own.
    *
    * Throws `invalid-id` for an id that breaks the rule, before it touches the disk.
+   *
+   * @param recordDeleted Called once `room.json` is deleted. If an error follows, the caller knows that the folder is
+   *   no room any more, and need not ask a disk that may not answer.
    */
-  async delete(id: string): Promise<DeletedRoom | undefined> {
+  async delete(id: string, recordDeleted?: () => void): Promise<DeletedRoom | undefined> {
     const folder = this.folderOf(id);
     return this.queued(id, async () => {
       const names = await this.namesIn(folder);
@@ -579,6 +582,7 @@ export class RoomStorage {
       if (!isRoom && !names.every((name) => OWN_FILE.test(name))) return undefined;
       const record = isRoom ? await this.readRecord(id).catch(() => undefined) : undefined;
       await this.files.remove(path.join(folder, ROOM_JSON));
+      recordDeleted?.();
       // A power cut must not bring room.json back beside files that are gone.
       await this.files.syncDir(folder);
       await this.files.removeDir(folder);

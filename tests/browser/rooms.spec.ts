@@ -27,7 +27,7 @@ import type { Locator, Page } from 'playwright';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -104,8 +104,11 @@ async function freePort(): Promise<number> {
   });
 }
 
-/** The room server's environment variables for what it takes at most, such as `{ MAX_ROOMS: '1' }`. */
-type Limits = Partial<Record<'MAX_TRIPLES' | 'MAX_ROOMS', string>>;
+/**
+ * The room server's environment variables for what it takes at most, such as `{ MAX_ROOMS: '1' }`, and for who can
+ * delete a room while they are in it.
+ */
+type Limits = Partial<Record<'MAX_TRIPLES' | 'MAX_ROOMS' | 'DELETABLE_BY', string>>;
 
 /** Starts the room server on `port` with its rooms in `dataDir`, and waits until it accepts connections. */
 async function startRoomServer(dataDir: string, port: number, limits: Limits = {}): Promise<RoomServer> {
@@ -450,7 +453,10 @@ async function answerPrompt(page: Page, text: string): Promise<void> {
 }
 
 /** Opens the room's menu in the page, and chooses the entry that issues `command`. */
-async function chooseInRoomMenu(page: Page, command: 'room-details' | 'copy-room-address' | 'leave-room'): Promise<void> {
+async function chooseInRoomMenu(
+  page: Page,
+  command: 'room-details' | 'copy-room-address' | 'leave-room' | 'delete-room',
+): Promise<void> {
   await page.locator(ROOM).click();
   await page.locator(`${ROOM_MENU} button[data-command="${command}"]`).click();
 }
@@ -2698,8 +2704,12 @@ describe('the room’s menu', () => {
     await discard(server);
   }, 60_000);
 
-  it('opens under the room’s name, inside the window, with its three entries', () => {
-    expect(menu).toEqual({ button: 'Review B ▾', entries: ['Room details…', 'Copy address', 'Leave the room'], inWindow: true });
+  it('opens under the room’s name, inside the window, with its four entries', () => {
+    expect(menu).toEqual({
+      button: 'Review B ▾',
+      entries: ['Room details…', 'Copy address', 'Leave the room', 'Delete the room…'],
+      inWindow: true,
+    });
   });
 
   it('copies the room’s address with “Copy address”, and says so', () => {
@@ -2824,6 +2834,153 @@ describe('Leave the room', () => {
     expect(rooms.second).not.toBe(rooms.first);
     expect(holds(held.bensRoom, made.ben, BUSINESS_ACTOR)).toBe(true);
     expect(holds(held.bensRoom, made.ana, BUSINESS_ACTOR)).toBe(false);
+  });
+});
+
+describe('Delete the room…', () => {
+  let server: RoomServer | undefined;
+  /** A server that is set not to delete a room for the people in it. */
+  let keeping: RoomServer | undefined;
+  let room = '';
+  /** The question that Ana's page asked, and whether the room and both pages in it were as before after "Cancel". */
+  const question = { title: '', text: [] as string[], buttons: [] as string[], stillInRoom: false };
+  /** Ana's page after the deletion: what it said, the parameters of its address, its button, and whether it is connected. */
+  const deleted = { said: '', parameters: [] as string[][], button: '', connected: true };
+  /** Ben's page after the deletion: the dialog that it showed, the parameters of its address, and its button. */
+  const bens = { title: '', text: [] as string[], buttons: [] as string[], parameters: [] as string[][], button: '' };
+  /** The actors of each page before the deletion and afterwards. */
+  const actors = { before: { ana: [] as string[], ben: [] as string[] }, after: { ana: [] as string[], ben: [] as string[] } };
+  /** The status of the server's answer about the room before the deletion and afterwards, and whether the room's folder is left. */
+  const onServer = { before: 0, after: 0, folder: true };
+  /** The dialog of a page that opened the room's address afterwards. */
+  let late: Awaited<ReturnType<typeof readDialog>>;
+  /** The entries of the room's menu on the server that is set not to delete a room for the people in it. */
+  let entriesWhereKept: string[] = [];
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room: id } = await create(server, 'Review', 'Ana');
+    room = id;
+    const first = await dropActor(ana, 300, 200);
+    const ben = await join(server, room, 'Ben');
+    await until(async () => (await model(ben)).actors.includes(first), 'Ben to have the room’s actor');
+    await until(async () => (await others(ana)).join() === 'Ben', 'Ana’s toolbar to show Ben');
+    await until(async () => holds(await roomTriples(server!, room), first, BUSINESS_ACTOR), 'the room to hold the actor', 30_000);
+    actors.before = { ana: (await model(ana)).actors, ben: (await model(ben)).actors };
+    const answered = async () => (await fetch(`http://127.0.0.1:${server!.port}/rooms/${room}`)).status;
+    onServer.before = await answered();
+
+    // Ana chooses "Delete the room…". la-gram asks first, and Ana cancels.
+    await chooseInRoomMenu(ana, 'delete-room');
+    const sure = ana.locator('.la-dialog');
+    await sure.waitFor({ state: 'visible' });
+    Object.assign(question, await readDialog(sure));
+    await sure.locator('.la-button', { hasText: 'Cancel' }).click();
+    await sure.waitFor({ state: 'detached' });
+    question.stillInRoom = (await roomOf(ana)) === room && (await connected(ana)) && (await connected(ben)) && (await answered()) === 200;
+
+    // Ana chooses it again, and confirms.
+    await chooseInRoomMenu(ana, 'delete-room');
+    await sure.waitFor({ state: 'visible' });
+    await sure.locator('.la-dialog-footer .la-button', { hasText: 'Delete the room' }).click();
+    deleted.said = await message(ana, 'is deleted');
+    deleted.parameters = await ana.evaluate(() => [...new URL(window.location.href).searchParams]);
+    deleted.button = (await ana.locator('app-toolbar button.collab').innerText()).trim();
+    deleted.connected = await connected(ana);
+    actors.after.ana = (await model(ana)).actors;
+    onServer.after = await answered();
+    onServer.folder = await stat(path.join(server.dataDir, room)).then(
+      () => true,
+      () => false,
+    );
+
+    // Ben's page says who deleted the room, and what Ben can do with the model that the page keeps.
+    const left = ben.locator('.la-dialog.la-dialog-ask');
+    await left.waitFor({ state: 'visible', timeout: 30_000 });
+    Object.assign(bens, await readDialog(left));
+    bens.parameters = await ben.evaluate(() => [...new URL(window.location.href).searchParams]);
+    bens.button = (await ben.locator('app-toolbar button.collab').innerText()).trim();
+    actors.after.ben = (await model(ben)).actors;
+
+    // Cem opens the room's address afterwards.
+    const { page: cem } = await openPage(`room=${room}&ws=ws://127.0.0.1:${server.port}&user=Cem`);
+    late = await readAndClose(cem);
+
+    // Dora shares a model on the server that deletes no room for the people in it.
+    keeping = await newRoomServer({ DELETABLE_BY: 'nobody' });
+    const { page: dora } = await create(keeping, 'Kept', 'Dora');
+    await dora.locator(ROOM).click();
+    const open = dora.locator(ROOM_MENU);
+    await open.waitFor({ state: 'visible' });
+    entriesWhereKept = (await open.locator('button').allInnerTexts()).map((entry) => entry.trim());
+  }, 240_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+    await discard(keeping);
+  }, 60_000);
+
+  it('asks first, names the server that deletes the room, and changes nothing on “Cancel”', () => {
+    expect(question).toEqual({
+      title: 'Delete the room',
+      text: [
+        `Delete the room "Review"? The server at 127.0.0.1:${server!.port} deletes the room for everybody, and its address stops working. ` +
+          'This cannot be undone. Every window that is in the room keeps the model.',
+      ],
+      buttons: ['Cancel', 'Delete the room'],
+      stillInRoom: true,
+    });
+  });
+
+  it('deletes the room on the server once that is confirmed', () => {
+    expect(onServer).toEqual({ before: 200, after: 404, folder: false });
+  });
+
+  it('says so in the window that asked, which shows Share again and has no room in its address', () => {
+    expect(deleted).toEqual({
+      said: 'The room "Review" is deleted. This window keeps the model as a copy of your own.',
+      parameters: [
+        ['assets', 'offline'],
+        ['ws', `ws://127.0.0.1:${server!.port}`],
+        ['user', 'Ana'],
+      ],
+      button: 'Share',
+      connected: false,
+    });
+  });
+
+  it('tells the other window who deleted the room, and offers to save the model or to share it as a new room', () => {
+    expect(bens).toEqual({
+      title: 'Left the room',
+      text: [
+        'Ana deleted the room.',
+        'The model is still in this window, which is no longer in the room.',
+        'You can save the model as a file, or share it as a new room.',
+      ],
+      buttons: ['Close', 'Save a copy…', 'Create a new room'],
+      parameters: [
+        ['assets', 'offline'],
+        ['ws', `ws://127.0.0.1:${server!.port}`],
+        ['user', 'Ben'],
+      ],
+      button: 'Share',
+    });
+  });
+
+  it('leaves the model in both windows as it was', () => {
+    expect(actors.before.ana).toHaveLength(1);
+    expect(actors.before.ben).toEqual(actors.before.ana);
+    expect(actors.after).toEqual(actors.before);
+  });
+
+  it('tells whoever opens the room’s address afterwards that the server has no such room', () => {
+    expect(late.title).toBe('Cannot join the room');
+    expect(late.text[0]).toBe(`The server at ws://127.0.0.1:${server!.port} has no room with the id ${room}. The room may have been deleted.`);
+  });
+
+  it('is not in the menu of a room on a server that is set not to delete a room for the people in it', () => {
+    expect(entriesWhereKept).toEqual(['Room details…', 'Copy address', 'Leave the room']);
   });
 });
 

@@ -620,7 +620,7 @@ export interface MountOptions {
 const sessionFileCommands = new Set<ToolbarCommand>([
   'new-model', 'open-model', 'import-archimate', 'export-archimate', 'save', 'save-no-geometry', 'model-settings', 'rename-model',
   'add-metamodel', 'switch-metamodel', 'unload-metamodel', 'load-metamodel-iri', 'upload-asset', 'forget-uploads', 'share',
-  'room-details', 'copy-room-address', 'leave-room',
+  'room-details', 'copy-room-address', 'leave-room', 'delete-room',
 ]);
 
 /** Let the user pick a file with a hidden input. */
@@ -6426,6 +6426,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         case 'room-details':
         case 'copy-room-address':
         case 'leave-room':
+        case 'delete-room':
           eventBus.emit('collab-status', { request: command });
           return;
         case 'module': {

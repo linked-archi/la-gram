@@ -13,7 +13,8 @@ Another program, such as a script that imports an inventory, can take part in a 
 
 !!! warning "Rooms have no authentication"
 
-    Anyone who can reach the collaboration server can join any room on it, read the model and change it.
+    Anyone who can reach the collaboration server can join any room on it, read the model, change it and
+    [delete the room](#deleting).
     A room's id is hard to guess, but the server's HTTP interface lists every room, with its id, and serves
     their models to anyone. Run it on a network you trust, behind TLS (`wss://`), and do not share models
     there that others may not read.
@@ -85,6 +86,7 @@ In a room, click the room's name at the right of the toolbar:
 | *Room details…* | shows the room's name, the server, the status, what the site says about its server, [the name the others see for you](#your-name) and the room's address, with a *Copy address* button |
 | *Copy address* | puts the room's address on the clipboard, and says *The room's address is copied. Whoever opens it joins the room.* |
 | *Leave the room* | takes your window out of the room, and leaves you the model as a copy of your own ([Leaving](#leaving)) |
+| *Delete the room…* | has the server delete the room for everybody, after asking ([Deleting a room](#deleting)). The menu has it only if the room's server deletes rooms for the people in them |
 
 The address names the room, and leaves your name out. It names the server too if that is not
 [the site's server](#server):
@@ -178,7 +180,7 @@ la-gram says why in a dialog, and the indicator goes back to *Share*:
 
 | Dialog | Says | What to do |
 |---|---|---|
-| *Cannot join the room* | *The server at … has no room with the id …. The room may have been deleted.* | check the address that you were given. If the room is on another server, `ws` in the address has to name that server. Some servers delete a room that nobody has changed for some days. An address from an earlier version of la-gram no longer opens the room ([below](#earlier-versions)) |
+| *Cannot join the room* | *The server at … has no room with the id …. The room may have been deleted.* | check the address that you were given. If the room is on another server, `ws` in the address has to name that server. Some servers delete a room that nobody has changed for some days, and somebody who was in the room can have [deleted it](#deleting). An address from an earlier version of la-gram no longer opens the room ([below](#earlier-versions)) |
 | *Cannot join the room* | *"acme-review" is not a room's id. A room's id has 16 to 64 lowercase letters, digits and hyphens.* | check the address. An address that names a room by its name, as `?room=acme-review`, is from an earlier version of la-gram ([below](#earlier-versions)) |
 | *Cannot join the room* | *The server at … cannot read the room's files.* | whoever runs the server finds the reason in its log |
 | *Cannot join the room*, or *Cannot share the model* | *"localhost:1234" is not the address of a collaboration server. The address has to start with ws:// or wss://, as in wss://collab.example.org.* | correct [`ws`](../reference/url-parameters.md#ws) in the address of the page, here to `ws=ws://localhost:1234` |
@@ -205,6 +207,7 @@ the room* says why, and offers the ways on that can work:
 | *The room was replaced on the server, and your latest changes could not go into it.* | the server started the room afresh from its saved model, as it does when it has lost the room's history. la-gram tells you only if your window had changes that the server never saved. Otherwise it joins the room again by itself | *Save a copy…*, *Create a new room*, *Join the room again* |
 | *Your latest changes are too large for the server at …, so they could not go into the room.* | you changed more at once than the server takes, for example with a large import | *Save a copy…*, *Join the room again* |
 | *The server at … no longer has the room.* | the room was deleted on the server | *Save a copy…*, *Create a new room* |
+| *Ana deleted the room.* | somebody who was in the room chose [*Delete the room…*](#deleting). A person who showed no name there is *Somebody* | *Save a copy…*, *Create a new room* |
 | *The collaboration server at … is newer than this la-gram.*, or *… is older than this la-gram, or is not la-gram's.* | the server got another version while your window was open | *Save a copy…* |
 | *The server at … gives this reason:* and then the reason | the server has another reason, and gives it in its own words | *Save a copy…*, *Create a new room*, *Join the room again* |
 | a sentence from [the table above](#cannot-join), such as *The server at … cannot read the room's files.* | the table above says it | *Save a copy…*, *Create a new room*, *Join the room again* |
@@ -214,7 +217,7 @@ the room* says why, and offers the ways on that can work:
 | **Save a copy…** (the default) | saves the model with your changes, as *File › Save* does. *Left the room* then comes back if it offers another way on |
 | *Create a new room* | asks for the room's name, as [*Share*](#share) does, and puts the model with your changes into a new room. The room that you were in stays as it is, for the others |
 | *Join the room again* | gives you the room's model in place of the one in the window. If the room does not have your latest changes, *Join the room again* asks first: *Joining replaces the model in this window with the room's. Your latest changes, which the room does not have, are lost unless you have saved a copy.* *Cancel* shows *Left the room* again |
-| *Close* | leaves the window outside the room, with the model as a copy of your own. The page's address still names the room, so reloading the page joins the room again |
+| *Close* | leaves the window outside the room, with the model as a copy of your own. The page's address still names the room, so reloading the page joins the room again. After *Ana deleted the room.*, the address no longer names it |
 
 1. In *Left the room*, choose *Save a copy…*: la-gram saves the model, and shows *Left the room* again.
 2. Choose *Join the room again*, and *Join the room again* once more to confirm: the window has the room's
@@ -535,5 +538,43 @@ The desktop app asks in its own dialog ([Desktop app](../getting-started/desktop
    tab: nothing is asked.
 
 Outside a room, the tab asks when the model has unsaved changes ([Unsaved changes](files.md#unsaved-changes)).
-That holds after *Leave the room*, when the room no longer gets what you change, and until the server has
-saved a room that you have just created with *Share*.
+That holds after *Leave the room* and after [a room was deleted](#deleting), when no room gets what you change,
+and until the server has saved a room that you have just created with *Share*.
+
+## Deleting a room {#deleting}
+
+*Delete the room…*, in [the room's menu](#room-menu), has the server delete the room for everybody. The server then
+keeps nothing of the room, and the room's address opens nothing. Every window that is in the room keeps the model
+that it has, as a copy. To take only your own window out of a room, choose [*Leave the room*](#leaving) instead.
+
+Everybody who is in a room can delete it, because whoever has a room's address can change everything in the room
+anyway. la-gram asks first, in *Delete the room*: *Delete the room "Acme shop review"? The server at
+collab.example.org deletes the room for everybody, and its address stops working. This cannot be undone. Every
+window that is in the room keeps the model.*
+
+1. Click the room's name, and choose *Delete the room…*.
+2. Check the room's name and the server in the question, and choose *Delete the room*.
+3. la-gram says *The room "Acme shop review" is deleted. This window keeps the model as a copy of your own.* The
+   indicator is *Share* again, and `room` is gone from the page's address.
+4. To keep the copy, save it (*File › Save*, or Git). *Share* puts it into a new room, which has a new address.
+
+The others in the room read who deleted it, in [*Left the room*](#left-the-room): *Ana deleted the room. The model is
+still in this window, which is no longer in the room. You can save the model as a file, or share it as a new room.*
+A window with la-gram 0.7.0 says *The server at … no longer has the room.* instead. Whoever opens the room's address
+later reads *Cannot join the room* ([When a room cannot be joined](#cannot-join)).
+
+| In the room's menu, *Delete the room…* | Means |
+|---|---|
+| is missing | the room's server does not delete rooms for the people in them: it is an earlier version, or whoever runs it has switched that off. Ask them to delete the room |
+| is greyed out | the server has not saved the new room yet, or your window has no connection to the room. Point at the entry to read which |
+
+If the server cannot delete the room, *Cannot delete the room* gives the server's reason, and the room stays as it
+is. If the server does not answer within 30 seconds, for example because your window lost its connection at that
+moment, *Cannot delete the room* says that it is not known whether the room is deleted. If your window is still in the
+room after that, choose *Delete the room…* again.
+
+!!! warning "A deleted room does not come back"
+
+    The model is then only in the windows that were in the room, and in the files that people have saved. Whoever
+    runs the server may also have a copy of its rooms from before. Save the model (*File › Save*) before you close
+    the window, if you may need it again.

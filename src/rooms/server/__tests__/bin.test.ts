@@ -1,6 +1,6 @@
 /**
  * The program `rooms-server` (`bin.ts`): its version, what it says when it starts, and what it says when an environment
- * variable is wrong (key design decisions 163, 164 and 187 to 189). Each test runs it in a process of its own.
+ * variable is wrong (key design decisions 163, 164, 187 to 189 and 191). Each test runs it in a process of its own.
  *
  * `commands.test.ts` runs its commands, and `scripts/check-rooms-packages.mjs` runs the program that npm installs.
  */
@@ -9,9 +9,9 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { PROTOCOL, REFUSALS } from '../../protocol.js';
+import { MESSAGES, PROTOCOL, REFUSALS } from '../../protocol.js';
 import { endPrograms, runProgram, startServer } from './program.js';
-import { create, created, endAll, folders, newId, refusalOf, saveRoom } from './server-fixture.js';
+import { create, created, endAll, folders, messageOf, newId, refusalOf, saveRoom } from './server-fixture.js';
 
 const { version } = JSON.parse(readFileSync('packages/rooms-server/package.json', 'utf8')) as { version: string };
 
@@ -42,7 +42,15 @@ describe('the program rooms-server', () => {
   it('says its version, its protocol, its address and its folder when it starts', async () => {
     const DATA_DIR = await newDataDir();
     // A Compose file passes a variable without a value as a blank one. The server then uses its default.
-    const server = await startServer({ PORT: '0', HOST: '', MAX_TRIPLES: '', MAX_ROOMS: ' ', DELETE_AFTER_DAYS: '', DATA_DIR });
+    const server = await startServer({
+      PORT: '0',
+      HOST: '',
+      MAX_TRIPLES: '',
+      MAX_ROOMS: ' ',
+      DELETE_AFTER_DAYS: '',
+      DELETABLE_BY: '',
+      DATA_DIR,
+    });
     const { rooms } = (await (await fetch(`http://127.0.0.1:${server.port}/rooms`)).json()) as { rooms: unknown[] };
     expect(rooms).toEqual([]);
     expect(logged(server.output())).toEqual([
@@ -102,6 +110,34 @@ describe('the program rooms-server', () => {
           'from 1, such as 14.',
       ],
     ]);
+  }, 90_000);
+
+  it('lets nobody delete a room from inside it when DELETABLE_BY says so, and says who can when it starts', async () => {
+    const [nobody, everybody] = await Promise.all([
+      startServer({ PORT: '0', DELETABLE_BY: 'nobody', DATA_DIR: await newDataDir() }),
+      startServer({ PORT: '0', DELETABLE_BY: 'everybody', DATA_DIR: await newDataDir() }),
+    ]);
+    await expect
+      .poll(() => [nobody, everybody].map((server) => logged(server.output()).slice(1)), { timeout: 15_000 })
+      .toEqual([['[rooms-server] Nobody who is in a room can delete it.'], ['[rooms-server] Everybody who is in a room can delete it.']]);
+    const told = async (server: typeof nobody) => {
+      const { client } = await created(`ws://127.0.0.1:${server.port}`, newId());
+      return messageOf(client, MESSAGES.room);
+    };
+    expect(await told(nobody)).not.toHaveProperty('deletable');
+    expect(await told(everybody)).toMatchObject({ deletable: true });
+  }, 90_000);
+
+  it('does not start when DELETABLE_BY is neither of its two words, and says why in one line', async () => {
+    const DATA_DIR = await newDataDir();
+    // A Compose file that has `DELETABLE_BY: no` without quotes passes the word on as it is.
+    const wrong = await Promise.all(['no', 'Nobody', 'nobody '].map((value) => runProgram({ PORT: '0', DELETABLE_BY: value, DATA_DIR })));
+    expect(wrong.map(({ code }) => code)).toEqual([1, 1, 1]);
+    expect(wrong.map(({ output }) => logged(output))).toEqual(
+      ['no', 'Nobody', 'nobody '].map((value) => [
+        `[rooms-server] DELETABLE_BY is "${value}", so the server does not start. Set DELETABLE_BY to everybody or to nobody.`,
+      ]),
+    );
   }, 90_000);
 
   it('does not start when PORT is not a port or HOST is not an address of this computer, and says why in one line', async () => {

@@ -86,10 +86,14 @@ export type ToolbarCommand =
   | 'set-context'
   /** *Share*: a room made of the open model. */
   | 'share'
-  /** The room's menu (key design decision 153): what the room is, its address on the clipboard, and leaving it. */
+  /**
+   * The room's menu (key design decision 153): what the room is, its address on the clipboard, leaving it, and having
+   * the server delete it (key design decision 191).
+   */
   | 'room-details'
   | 'copy-room-address'
   | 'leave-room'
+  | 'delete-room'
   | 'undo'
   | 'redo'
   | 'toggle-explorer'
@@ -187,6 +191,11 @@ export interface CollabIndicator {
    * address leads nowhere before that.
    */
   address?: string;
+  /**
+   * Set if the room's server deletes a room for somebody who is in it. The room's menu then has *Delete the room…*
+   * (key design decision 191).
+   */
+  deletable?: boolean;
 }
 
 /**
@@ -1380,9 +1389,18 @@ export class AppToolbar extends LitElement {
     </div>`;
   }
 
-  /** The room's menu: what the room is, its address on the clipboard, and leaving it. */
+  /**
+   * The room's menu: what the room is, its address on the clipboard, and leaving it. On a server that deletes a room
+   * for somebody who is in it, the menu also has *Delete the room…*, greyed out while the server cannot be asked.
+   */
   private _roomMenu() {
-    const address = this.collab.address;
+    const { address, deletable, status } = this.collab;
+    // The server deletes only a room that it has saved, and a window can ask it only over a connection.
+    const cannotDelete = !address
+      ? 'The room is being created. It can be deleted once the server has saved the room.'
+      : status !== 'connected'
+        ? 'This window has no connection to the room at the moment, so it cannot delete the room.'
+        : undefined;
     return html`<div class="dropdown room" role="menu" aria-label="Room">
       <button data-command="room-details" role="menuitem" @click=${() => this._cmd('room-details')}>Room details…</button>
       <button
@@ -1396,6 +1414,17 @@ export class AppToolbar extends LitElement {
       </button>
       <hr />
       <button data-command="leave-room" role="menuitem" @click=${() => this._cmd('leave-room')}>Leave the room</button>
+      ${deletable
+        ? html`<button
+            data-command="delete-room"
+            role="menuitem"
+            title=${cannotDelete ?? nothing}
+            ?disabled=${cannotDelete !== undefined}
+            @click=${() => this._cmd('delete-room')}
+          >
+            Delete the room…
+          </button>`
+        : nothing}
     </div>`;
   }
 
