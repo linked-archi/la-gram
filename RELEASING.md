@@ -596,8 +596,10 @@ tagged, a pull request sets the next alpha's, `npm version 0.6.0-alpha --no-git-
    with its own tag name), run `npm run typecheck && npm test`, commit, push, and open the pull request.
    To try a desktop app first, run the workflow on the branch with *desktop* ticked and download the
    run's artifact. Merge when its checks pass.
-2. On `main`, pulled, check the version with `node -p 'require("./package.json").version'`, then tag
-   and push: `git tag -a la-gram-v0.5.0 -m "la-gram 0.5.0"` and `git push origin la-gram-v0.5.0`.
+2. On `main`, pulled, tag and push with `scripts/release.sh la-gram 0.5.0 --push`
+   ([The script for the tag](#the-script-for-the-tag)). By hand it is: check the version with
+   `node -p 'require("./package.json").version'`, then `git tag -a la-gram-v0.5.0 -m "la-gram 0.5.0"` and
+   `git push origin la-gram-v0.5.0`.
 3. In *Actions*, the run waits at `release` and `embedded-npm` for the environment `production`'s reviewer:
    *Review deployments*, then approve; one review admits both. When it is done, *Releases* lists *la-gram
    0.5.0*; within five minutes, https://app.linked.archi/la-gram/, reloaded, says *Version 0.5.0* in *About
@@ -646,9 +648,8 @@ gh pr create --base main --title "la-gram 0.5.0" --body "la-gram 0.5.0"
 
 # Merge the pull request when its checks pass, then:
 git switch main && git pull
-node -p 'require("./package.json").version'   # 0.5.0
-git tag -a la-gram-v0.5.0 -m "la-gram 0.5.0"
-git push origin la-gram-v0.5.0
+scripts/release.sh la-gram 0.5.0 --push
+# By hand, in its place: git tag -a la-gram-v0.5.0 -m "la-gram 0.5.0" && git push origin la-gram-v0.5.0
 # Then approve release and embedded-npm in Actions (Review deployments, one review); app.linked.archi
 # installs la-gram within five minutes. Then approve the three staged packages on npm, with 2FA:
 npm stage list @linked.archi/la-gram-canvas     # its stage id
@@ -676,8 +677,8 @@ gh pr create --base main --title "la-gram-git 0.2.0" --body "la-gram-git 0.2.0"
 
 # Merge the pull request when its checks pass, then:
 git switch main && git pull
-git tag -a la-gram-git-v0.2.0 -m "la-gram-git 0.2.0"
-git push origin la-gram-git-v0.2.0
+scripts/release.sh la-gram-git 0.2.0 --push
+# By hand, in its place: git tag -a la-gram-git-v0.2.0 -m "la-gram-git 0.2.0" && git push origin la-gram-git-v0.2.0
 # Then approve the npm job in Actions (Review deployments): it stages the package and releases the image.
 # Then approve the staged version on npm, with 2FA:
 npm stage list @linked.archi/la-gram-git      # its stage id
@@ -697,8 +698,8 @@ gh pr create --base main --title "rooms-server 0.2.0" --body "rooms-server 0.2.0
 
 # Merge the pull request when its checks pass, then:
 git switch main && git pull
-git tag -a rooms-server-v0.2.0 -m "rooms-server 0.2.0"
-git push origin rooms-server-v0.2.0
+scripts/release.sh rooms-server 0.2.0 --push
+# By hand, in its place: git tag -a rooms-server-v0.2.0 -m "rooms-server 0.2.0" && git push origin rooms-server-v0.2.0
 # Then approve the rooms-server-npm job in Actions (Review deployments): it stages the package and releases the
 # image. Then approve the staged version on npm, with 2FA:
 npm stage list @linked.archi/rooms-server     # its stage id
@@ -713,3 +714,42 @@ When something goes wrong:
   la-gram-v0.5.0`); set the version, merge, and tag again.
 - **Something is wrong in what was released:** do not move the tag. Fix it by a pull request, and
   release the next version. To serve the release before it meanwhile, roll back on the server.
+
+### The script for the tag
+
+`scripts/release.sh <product> <version>` tags the commit that `main` is on, for `la-gram`, `la-gram-git` or
+`rooms-server`. With `--push` it then waits until the checks of that commit have passed on `main`, and pushes the
+tag. With `--dry-run` it says what it would do, and changes nothing. It changes no file and makes no commit: the
+version comes by the release's pull request. Before it tags, it checks that:
+
+- the checkout is on `main`, has no changes, and is at the commit that GitHub's `main` has;
+- the product's `package.json` says the version, which means that the release's pull request is merged; for
+  la-gram, `package-lock.json` has to say it too;
+- the tag is not on GitHub yet, and the version is newer than the product's last release;
+- the version is not la-gram's alpha, which `main` publishes without a tag ([The alpha](#the-alpha));
+- the product's environment on GitHub has a required reviewer, because without one the tag's run publishes
+  without a review ([Before the first release](#before-the-first-release)).
+
+It stops at the first of these that does not hold, and a dry run lists them all. Run for a version that is
+released already, it says:
+
+```console
+$ scripts/release.sh la-gram 0.7.1 --dry-run
+▸ The repository
+  ✗ la-gram-v0.7.1 is on origin already: la-gram 0.7.1 is released
+  the last release of la-gram is 0.7.0
+▸ The version
+  ✗ package.json says 0.8.0-alpha, not 0.7.1: the release's pull request sets the version, and is merged first (RELEASING.md, Each release)
+▸ The review on GitHub
+  the environment production has a required reviewer: the tag's run waits for the review
+▸ Tagging
+  would tag 48da787 Merge pull request #131 from linked-archi/next-alpha-0.8.0 as la-gram-v0.7.1
+▸ Pushing
+  not without --push
+
+Dry run, nothing changed. The 2 problem(s) above would stop the release.
+```
+
+Without `--push` it makes the tag in the checkout only, and says how to push it or take it away. It asks GitHub's
+API about the environment and the checks, which answers 60 requests an hour without a token; `GH_TOKEN`, if set,
+raises that. It needs `bash`, `git`, `node` and `curl`.
