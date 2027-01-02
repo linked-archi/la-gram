@@ -1,6 +1,6 @@
 {
   "name": "la-gram",
-  "version": "0.8.0-alpha",
+  "version": "0.7.1",
   "description": "Semantic modeller for enterprise and IT architecture, built on Linked.Archi metamodels",
   "productName": "la-gram",
   "main": "dist/electron/main.cjs",
