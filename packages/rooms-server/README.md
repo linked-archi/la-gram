@@ -280,13 +280,14 @@ when it starts.
 | rooms-server | Protocol | la-gram and rooms-client |
 |---|---|---|
 | 0.1.0 | 2 | 0.7.0 and later |
+| 0.2.0 | 2 | 0.7.0 and later |
 
 la-gram 0.6.0 and earlier speak protocol 1, and this server refuses them. Those versions do not say so. They show the
 room as connected, but nothing that somebody changes there reaches the others. So when you replace a server from before
 la-gram 0.7.0, ask everybody to reload la-gram's page, or to update the desktop app.
 
-*Delete the room…* needs a la-gram and a server that both know it. If one of the two is an earlier version, la-gram's
-menu has no such entry, and everything else works as before.
+*Delete the room…* needs rooms-server 0.2.0 or later, and la-gram 0.7.1 or later. If one of the two is an earlier
+version, la-gram's menu has no such entry, and everything else works as before.
 
 Other programs join a room with [`@linked.archi/rooms-client`](https://github.com/linked-archi/la-gram/tree/main/packages/rooms-client).
 It has la-gram's version number.
