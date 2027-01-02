@@ -1,6 +1,6 @@
 {
   "name": "@linked.archi/rooms-server",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The server that holds the rooms in which several people edit one la-gram architecture model at the same time",
   "license": "Apache-2.0",
   "type": "module",
